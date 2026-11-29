@@ -4,6 +4,7 @@ import { VisionService } from '@/lib/vision-service';
 import { findVisionProfile } from '@/lib/model-profiles';
 import prisma from '@/lib/db';
 import { WORKSPACE_ROOT } from '@/lib/config';
+import { withGateLayout } from '@/lib/gate-view';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -170,7 +171,8 @@ export default class ImageAnalysisHandler extends BaseSkillHandler {
         maxImageSizeBytes: visionMaxSizeBytes,
       });
       const result = await visionService.analyzeImage({
-        prompt: toolCall.arguments.prompt as string,
+        // A gate camera picture: the vision model gets Donny's layout first (lib/gate-view.ts).
+        prompt: withGateLayout(toolCall.arguments.prompt as string | undefined, toolCall.arguments.image_path as string | undefined) as string,
         imagePath: toolCall.arguments.image_path as string | undefined,
         imageUrl: toolCall.arguments.image_url as string | undefined,
         imageBase64: imageBase64,

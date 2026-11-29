@@ -10,6 +10,7 @@ import { askGlassCamera, isGlassCameraName } from '@/lib/glass-camera';
 import ImageAnalysisHandler from '@/skills/core/image-analysis/handler';
 import { readFile } from 'fs/promises';
 import { CONFIG_PATH as BRIDGE_CONFIG_PATH } from '@/lib/bridge-config-store';
+import { GATE_CAMERA, GATE_HOUSE_NOTE, rememberGatePicture } from '@/lib/gate-view';
 
 const TOOL_NAMES = new Set([
   'ha_get_state',
@@ -551,17 +552,28 @@ async function resetTimesNote(ha: HomeAssistantService): Promise<string> {
  * at the sensor: the Thanksgiving room (Nov 26 2026) spent 20 minutes on it
  * as a stuck reed switch. Matched on the entity id or the name a result shows.
  */
-export const HOUSE_NOTES: Array<{ ids: string[]; names: RegExp; note: string }> = [
+export const HOUSE_NOTES: Array<{ ids: string[]; names: RegExp; note: string; tools?: string[] }> = [
   {
     ids: ['binary_sensor.kitchen1_home_east_screen_door_east_screen_door'],
     names: /east screen door/i,
     note: "From Donny: the east screen is a retractable screen door and he normally keeps it open, so it reads open (on) for days. That's normal: with the East door (binary_sensor.kitchen1_home_east_door_window) closed, the house is shut. Sometimes he opens the East door and closes the screen to let the house breathe; that's fine too. Only both open for more than a minute or so is a problem: rattlesnakes can get in. A few seconds of both open is someone going through (Nov 20: about 50 times in an afternoon, and the kitchen radar saw a person each time). The sensor works (Donny tested it Nov 26). No camera shows the east screen door. doorways_now says how the doors are right now.",
   },
+  {
+    // The gate camera (Nov 29 2026): only with its pictures, not every entity
+    // list that names it. lib/gate-view.ts gives the vision model the layout.
+    ids: [],
+    names: GATE_CAMERA,
+    tools: ['ha_get_camera_snapshot'],
+    note: GATE_HOUSE_NOTE,
+  },
 ];
 
-export function houseNotesFor(result: unknown): string[] {
+export function houseNotesFor(result: unknown, toolName?: string): string[] {
   const text = typeof result === 'string' ? result : JSON.stringify(result ?? '');
-  return HOUSE_NOTES.filter(n => n.ids.some(id => text.includes(id)) || n.names.test(text)).map(n => n.note);
+  return HOUSE_NOTES
+    .filter(n => !n.tools || (!!toolName && n.tools.includes(toolName)))
+    .filter(n => n.ids.some(id => text.includes(id)) || n.names.test(text))
+    .map(n => n.note);
 }
 
 /** A doorway as bridge-config.json lists it (homeAssistant.doors); the presence heartbeat reads the same list. */
@@ -640,7 +652,7 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
   async execute(toolCall: ToolCall, ctx: SkillHandlerContext): Promise<ToolResult> {
     const r = stripHaTokens(await this.run(toolCall, ctx));
     if (r.result == null) return r;
-    const notes = houseNotesFor(r.result);
+    const notes = houseNotesFor(r.result, toolCall.name);
     const haSettings = (ctx.settings as Record<string, unknown>)?.homeAssistant as HomeAssistantSettings | undefined;
     let doorways: string[] = [];
     if (haSettings?.baseUrl && haSettings?.accessToken) {
@@ -1552,6 +1564,8 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
           const ws = new WorkspaceService(WORKSPACE_ROOT, MAX_SNAPSHOT_KB, WORKSPACE_IMAGE_EXTENSIONS);
           const result = await ws.writeFileBuffer(savePath, imageBuffer, WORKSPACE_IMAGE_EXTENSIONS);
           sessionFileCount.created++;
+          // So analyze_image gives the vision model the gate layout for this file too.
+          if (GATE_CAMERA.test(entityId)) rememberGatePicture(savePath);
           ctx.send({ type: 'file_created', path: savePath });
 
           // Persist to GeneratedImage so the chat UI can render it inline the same way
