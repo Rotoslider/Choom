@@ -45,6 +45,19 @@ jest.mock('@/lib/config', () => ({ ...jest.requireActual('@/lib/config'), get WO
 
 import HomeAssistantHandler, { smallerFeedsOf } from '@/skills/core/home-assistant/handler';
 
+/**
+ * What Next.js does to every fetch response on the server (clone-response.js):
+ * tee the body and hand back one branch. Cancelling that branch then waits for
+ * the other one, which nobody reads: Aloy's 08:39 snapshot hung there for good.
+ */
+const untouched: ReadableStream[] = [];
+function likeNext(r: Response): Response {
+  if (!r.body) return r;
+  const [kept, given] = r.body.tee();
+  untouched.push(kept);
+  return new Response(given, { status: r.status, headers: r.headers });
+}
+
 const BIG = new Uint8Array(200_000).fill(0xaa);
 const SMALL = new Uint8Array(60_000).fill(0xbb);
 const asked: string[] = [];
@@ -55,9 +68,9 @@ function haAnswers(answers: Record<string, number[]>) {
     const id = String(url).split('/api/camera_proxy/')[1];
     asked.push(id);
     const next = answers[id]?.shift();
-    if (next === undefined) return new Response('404: Not Found', { status: 404 });
-    if (next !== 200) return new Response('500: Internal Server Error', { status: 500 });
-    return new Response(id.includes('fluent') ? SMALL : BIG, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
+    if (next === undefined) return likeNext(new Response('404: Not Found', { status: 404 }));
+    if (next !== 200) return likeNext(new Response('500: Internal Server Error', { status: 500 }));
+    return likeNext(new Response(id.includes('fluent') ? SMALL : BIG, { status: 200, headers: { 'Content-Type': 'image/jpeg' } }));
   }) as unknown as typeof fetch;
 }
 

@@ -1442,9 +1442,15 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
           }
 
           const base = haSettings.baseUrl.replace(/\/+$/, '');
+          // 30 s: HA itself gives up at 10 s, so this only catches a hang.
           const fetchFrame = (id: string) => fetch(`${base}/api/camera_proxy/${id}`, {
             headers: { Authorization: `Bearer ${haSettings.accessToken}` },
+            signal: AbortSignal.timeout(30_000),
           });
+          // Read and drop an answer we won't use. Never cancel its body: Next.js
+          // tees every fetch response, and cancelling one branch waits for the
+          // other forever (Aloy's turn hung that way, Nov 29 08:39).
+          const drop = (r: Response) => r.arrayBuffer().then(() => undefined, () => undefined);
           let resp: Response;
           // Set when the picture came from the camera's smaller feed (see below).
           let smallerFeed: string | undefined;
@@ -1463,17 +1469,17 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
             if (resp.status === 500) {
               for (const small of smallerFeedsOf(entityId)) {
                 const smallResp = await fetchFrame(small);
-                if (!smallResp.ok) { await smallResp.body?.cancel(); continue; }
+                if (!smallResp.ok) { await drop(smallResp); continue; }
                 const smallImage = new Uint8Array(await smallResp.arrayBuffer());
                 const again = await fetchFrame(entityId);
                 if (again.ok) {
-                  await resp.body?.cancel();
+                  await drop(resp);
                   resp = again;
                   feedLine = ` (The first try timed out while the camera woke up; the second try worked.)`;
                   console.log(`   📷 ${entityId}: 500 on the first try, woke it with ${small}, full picture on the second try`);
                 } else {
-                  await again.body?.cancel();
-                  await resp.body?.cancel();
+                  await drop(again);
+                  await drop(resp);
                   resp = new Response(smallImage, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
                   smallerFeed = small;
                   feedLine = ` ${entityId} did not answer within Home Assistant's 10-second limit (a battery camera waking up), so this is the smaller picture from ${small}: the same camera, same moment, lower resolution. It is a real, current frame. For more detail, ask for ${entityId} again in a minute; once awake it usually answers in a few seconds.`;
