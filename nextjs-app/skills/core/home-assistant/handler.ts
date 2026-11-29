@@ -306,6 +306,22 @@ export function pickCameraAmongTies(tied: HAEntity[]): HAEntity | null {
 }
 
 /**
+ * A Reolink camera's smaller feeds, same camera: camera.outside_gate_clear →
+ * camera.outside_gate_fluent, then camera.outside_gate_snapshots_fluent (a
+ * snapshots_* id tries its own kind first). Empty for any other camera.
+ * ha_get_camera_snapshot falls back to these when the full-size picture
+ * gives HA's 500 (a battery camera waking up). Ids that don't exist just 404.
+ */
+export function smallerFeedsOf(entityId: string): string[] {
+  const m = /^(camera\..+?)_(snapshots_)?(clear|balanced)$/.exec(entityId);
+  if (!m) return [];
+  const [, stem, snapshots] = m;
+  return snapshots
+    ? [`${stem}_snapshots_fluent`, `${stem}_fluent`]
+    : [`${stem}_fluent`, `${stem}_snapshots_fluent`];
+}
+
+/**
  * Find the PTZ/preset select entity that belongs to a given camera (so the model
  * can address presets by CAMERA, not by knowing the select.*_ptz id). Matches the
  * camera's name tokens against select.* entities that look like preset controls;
@@ -1426,14 +1442,46 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
           }
 
           const base = haSettings.baseUrl.replace(/\/+$/, '');
-          const url = `${base}/api/camera_proxy/${entityId}`;
+          const fetchFrame = (id: string) => fetch(`${base}/api/camera_proxy/${id}`, {
+            headers: { Authorization: `Bearer ${haSettings.accessToken}` },
+          });
           let resp: Response;
+          // Set when the picture came from the camera's smaller feed (see below).
+          let smallerFeed: string | undefined;
+          let feedLine = '';
           if (glassImage) {
             resp = new Response(new Uint8Array(glassImage), { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
           } else try {
-            resp = await fetch(url, {
-              headers: { Authorization: `Bearer ${haSettings.accessToken}` },
-            });
+            resp = await fetchFrame(entityId);
+            // A sleeping battery camera (the gate camera, Nov 2026) misses Home
+            // Assistant's fixed 10-second limit for its full-size picture and HA
+            // says 500. Its small feed answers in ~5 s from asleep and ~1 s awake,
+            // and once awake the full-size one comes in ~4 s. So: take the small
+            // one (it wakes the camera), try the full one once more, and keep
+            // whichever worked. Measured Nov 29: 4 full-size tries in a row gave
+            // 500, the small feed never failed.
+            if (resp.status === 500) {
+              for (const small of smallerFeedsOf(entityId)) {
+                const smallResp = await fetchFrame(small);
+                if (!smallResp.ok) { await smallResp.body?.cancel(); continue; }
+                const smallImage = new Uint8Array(await smallResp.arrayBuffer());
+                const again = await fetchFrame(entityId);
+                if (again.ok) {
+                  await resp.body?.cancel();
+                  resp = again;
+                  feedLine = ` (The first try timed out while the camera woke up; the second try worked.)`;
+                  console.log(`   📷 ${entityId}: 500 on the first try, woke it with ${small}, full picture on the second try`);
+                } else {
+                  await again.body?.cancel();
+                  await resp.body?.cancel();
+                  resp = new Response(smallImage, { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
+                  smallerFeed = small;
+                  feedLine = ` ${entityId} did not answer within Home Assistant's 10-second limit (a battery camera waking up), so this is the smaller picture from ${small}: the same camera, same moment, lower resolution. It is a real, current frame. For more detail, ask for ${entityId} again in a minute; once awake it usually answers in a few seconds.`;
+                  console.log(`   📷 ${entityId}: 500 twice, kept the smaller picture from ${small}`);
+                }
+                break;
+              }
+            }
           } catch (fetchErr) {
             const msg = fetchErr instanceof Error ? fetchErr.message : String(fetchErr);
             return this.error(toolCall, `Could not reach HA at ${base} — ${msg}`);
@@ -1454,6 +1502,9 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
                   suggestion = ` Real cameras on THIS system: ${top}. Use one of these exact ids — do NOT guess.`;
                 }
               } catch { /* fall back to the generic hint */ }
+            }
+            if (resp.status === 500 && smallerFeedsOf(entityId).length) {
+              suggestion = ` Its smaller feed (${smallerFeedsOf(entityId).join(' / ')}) did not answer either, so the camera is asleep too deeply, offline or out of Wi-Fi reach right now. Try again in a few minutes rather than straight away.`;
             }
             return this.error(toolCall, `HA camera_proxy ${resp.status}: ${text.slice(0, 200) || resp.statusText}. The entity may be unavailable or not a streamable camera.${suggestion}`);
           }
@@ -1509,7 +1560,7 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
                 choomId: ctx.choomId,
                 prompt: `Camera snapshot: ${entityId}`,
                 imageUrl: dataUrl,
-                settings: JSON.stringify({ source: glass ? 'glass_camera_snapshot' : 'ha_camera_snapshot', entity_id: entityId, path: savePath }),
+                settings: JSON.stringify({ source: glass ? 'glass_camera_snapshot' : 'ha_camera_snapshot', entity_id: entityId, ...(smallerFeed && { feed: smallerFeed }), path: savePath }),
               },
             });
             savedImageId = savedImage.id;
@@ -1566,6 +1617,7 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
             entity_id: entityId,
             ...(camResolved.resolvedFrom && { resolved_from: camResolved.resolvedFrom }),
             ...(movedTo && { preset: movedTo }),
+            ...(smallerFeed && { feed: smallerFeed, smaller_picture: true }),
             path: savePath,
             ...(savedImageId && { imageId: savedImageId }),
             sizeKB: Math.round(imageBuffer.length / 1024),
@@ -1576,7 +1628,7 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
               presets: presetInfo.options,
               look_at_preset: `ha_get_camera_snapshot(entity_id="${entityId}", preset="<one of presets>", question="<what to check>")`,
             }),
-            message: `Saved snapshot from ${entityId} to ${savePath}${savedImageId ? ' and displayed in chat' : ''}.${viewLine}${lookLine}${presetsLine} Snapshots are kept ${CAPTURE_RETENTION_HOURS}h and do not go in your gallery — if something in this frame matters longer, write what you saw to a note. To text it to the user use send_notification(file_paths=["${savePath}"]).`,
+            message: `Saved snapshot from ${entityId} to ${savePath}${savedImageId ? ' and displayed in chat' : ''}.${feedLine}${viewLine}${lookLine}${presetsLine} Snapshots are kept ${CAPTURE_RETENTION_HOURS}h and do not go in your gallery — if something in this frame matters longer, write what you saw to a note. To text it to the user use send_notification(file_paths=["${savePath}"]).`,
           });
         }
 

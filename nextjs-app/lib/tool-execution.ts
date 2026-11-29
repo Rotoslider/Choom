@@ -38,6 +38,7 @@ import type { SkillHandlerContext } from '@/lib/skill-handler';
 import { choomHasSshPermission, REMOTE_SSH_DISABLED_MESSAGE } from '@/lib/choom-permissions';
 import { SshExecutor } from '@/lib/ssh-executor';
 import { getGoogleClient } from '@/lib/google-client';
+import { defaultEventEnd, formatEventWhen, isDateOnly } from '@/lib/calendar-times';
 import { waitForGpu } from '@/lib/gpu-lock';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -582,19 +583,18 @@ export async function executeToolCall(
         }
       }
 
+      // Same as skills/core/google-calendar: an all-day event is its day (lib/calendar-times.ts).
+      const withWhen = events.map(e => ({ ...e, when: formatEventWhen(e.start, e.end) }));
       const formatted = events.length === 0
         ? (daysBack ? 'No events found in that time range.' : 'No upcoming events found.')
-        : events.map(e => {
-            const start = e.start ? new Date(e.start).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Denver' }) : 'All day';
-            return `- ${e.summary} (${start})${e.location ? ` @ ${e.location}` : ''}`;
-          }).join('\n');
+        : withWhen.map(e => `- ${e.summary} (${e.when})${e.location ? ` @ ${e.location}` : ''}`).join('\n');
 
       console.log(`   📅 Calendar: ${events.length} events found (${daysBack ? `${daysBack} days back, ` : ''}${daysAhead} days ahead)`);
 
       return {
         toolCallId: toolCall.id,
         name: toolCall.name,
-        result: { success: true, events, formatted, count: events.length },
+        result: { success: true, events: withWhen, formatted, count: events.length },
       };
     } catch (calError) {
       console.error('   ❌ Calendar error:', calError instanceof Error ? calError.message : calError);
@@ -614,31 +614,21 @@ export async function executeToolCall(
       let endTime = toolCall.arguments.end_time as string | undefined;
       const description = toolCall.arguments.description as string | undefined;
       const location = toolCall.arguments.location as string | undefined;
-      const allDay = toolCall.arguments.all_day as boolean | undefined;
-
-      // Default end time to 1 hour after start if not provided
-      if (!endTime && !allDay) {
-        const start = new Date(startTime);
-        start.setHours(start.getHours() + 1);
-        endTime = start.toISOString().replace('Z', '');
-      } else if (!endTime && allDay) {
-        // All-day: end is next day
-        const start = new Date(startTime);
-        start.setDate(start.getDate() + 1);
-        endTime = start.toISOString().slice(0, 10);
-      }
+      const allDay = toolCall.arguments.all_day === true || isDateOnly(startTime);
+      if (!endTime) endTime = defaultEventEnd(startTime, allDay);
 
       const googleClient = getGoogleClient();
-      const event = await googleClient.createCalendarEvent(summary, startTime, endTime!, {
+      const event = await googleClient.createCalendarEvent(summary, startTime, endTime, {
         description, location, allDay,
       });
 
       console.log(`   📅 Created calendar event: "${summary}"`);
 
+      const when = formatEventWhen(event.start as string, event.end as string);
       return {
         toolCallId: toolCall.id,
         name: toolCall.name,
-        result: { success: true, event, message: `Created calendar event "${summary}".` },
+        result: { success: true, event: { ...event, when }, message: `Created calendar event "${summary}" (${when}).` },
       };
     } catch (err) {
       console.error('   ❌ Create calendar event error:', err instanceof Error ? err.message : err);
@@ -668,7 +658,7 @@ export async function executeToolCall(
       return {
         toolCallId: toolCall.id,
         name: toolCall.name,
-        result: { success: true, event: result, message: `Updated calendar event.` },
+        result: { success: true, event: { ...result, when: formatEventWhen(result.start as string, result.end as string) }, message: `Updated calendar event (${formatEventWhen(result.start as string, result.end as string)}).` },
       };
     } catch (err) {
       console.error('   ❌ Update calendar event error:', err instanceof Error ? err.message : err);

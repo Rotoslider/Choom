@@ -626,7 +626,11 @@ export async function runSpeakerTurn(opts: {
               send({ type: 'speaker_tool_result', speakerChoomId: choomId, speakerName, name: data.toolResult?.name });
               break;
             case 'image_generated':
-              if (data.imageUrl && !result.imageUrl) { result.imageUrl = data.imageUrl; result.imageId = data.imageId || null; }
+              // The LAST picture of her turn is the one she means: on 2026-11-29
+              // Genesis shot the homestead, moved the tower camera to "gate" and
+              // shot again, and the room showed the first one, so Donny saw the
+              // wrong view and she then owned up to a mistake she hadn't made.
+              if (data.imageUrl) { result.imageUrl = data.imageUrl; result.imageId = data.imageId || null; }
               send({ type: 'speaker_image', speakerChoomId: choomId, speakerName, imageUrl: data.imageUrl, imageId: data.imageId });
               break;
             case 'retract_partial':

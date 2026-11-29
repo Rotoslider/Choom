@@ -6,6 +6,7 @@
 
 import { readFile, writeFile } from 'fs/promises';
 import path from 'path';
+import { defaultEventEnd, isDateOnly } from '@/lib/calendar-times';
 
 const TOKEN_PATH = path.join(process.cwd(), 'services/signal-bridge/google_auth/token.json');
 
@@ -383,8 +384,13 @@ class GoogleClient {
     if (updates.summary !== undefined) event.summary = updates.summary;
     if (updates.description !== undefined) event.description = updates.description;
     if (updates.location !== undefined) event.location = updates.location;
-    if (updates.startTime) event.start = { dateTime: updates.startTime, timeZone: 'America/Denver' };
-    if (updates.endTime) event.end = { dateTime: updates.endTime, timeZone: 'America/Denver' };
+    // A bare date moves an all-day event: it goes in `date`, never `dateTime`
+    // (Google refuses a date there), and without an end it lasts that one day.
+    const at = (t: string) => isDateOnly(t) ? { date: t.trim() } : { dateTime: t, timeZone: 'America/Denver' };
+    if (updates.startTime) event.start = at(updates.startTime);
+    const endTime = updates.endTime
+      || (updates.startTime && isDateOnly(updates.startTime) ? defaultEventEnd(updates.startTime, true) : undefined);
+    if (endTime) event.end = at(endTime);
 
     const res = await this.apiFetch(`${CALENDAR_BASE}/calendars/primary/events/${eventId}`, {
       method: 'PUT',

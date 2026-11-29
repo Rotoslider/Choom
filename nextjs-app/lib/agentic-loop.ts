@@ -52,6 +52,7 @@ import {
 import { type ToolContext, executeToolCall, executeToolCallViaSkills } from '@/lib/tool-execution';
 import { dropStaleReads, dropUndoneChanges } from '@/lib/tool-dedup';
 import { emptyArgsError } from '@/lib/tool-arg-repair';
+import { failureKey, targetOfFailureKey, toolOfFailureKey } from '@/lib/tool-failure-key';
 import type { LLMSettings, ToolCall, ToolResult, ToolDefinition, LLMProviderConfig, LLMModelProfile } from '@/lib/types';
 import type { Choom, Chat, Message } from '@prisma/client';
 
@@ -2373,6 +2374,19 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
               }
 
               // --- Broken tool blocking (config error or repeated failures) ---
+              // A camera that failed twice is off for this turn; the other
+              // cameras still work (lib/tool-failure-key.ts).
+              const failKey = failureKey(tc.name, tc.arguments);
+              if (failKey !== tc.name && brokenTools.has(failKey) && !brokenTools.has(tc.name)) {
+                const target = targetOfFailureKey(failKey);
+                console.log(`   🚫 ${tc.name} blocked for ${target} (failed repeatedly this request; other targets still allowed)`);
+                return {
+                  toolCallId: tc.id,
+                  name: tc.name,
+                  result: null,
+                  error: `${tc.name} failed repeatedly for ${target} this request, so that one is off until your next turn. Do NOT ask for ${target} again now. Other cameras still work — use a different camera if it shows what you need, or tell the user what went wrong.`,
+                };
+              }
               if (brokenTools.has(tc.name)) {
                 console.log(`   🚫 ${tc.name} blocked (broken tool — will not retry)`);
                 // If past errors explicitly told us what tool to use instead,
@@ -2533,12 +2547,14 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
                   console.log(`   🚫 ${tc.name} blocked for rest of request (config error)`);
                 } else {
                   consecutiveFailures++;
-                  // Count other failures toward per-tool cap
-                  const toolFails = (toolFailureCounts.get(tc.name) || 0) + 1;
-                  toolFailureCounts.set(tc.name, toolFails);
-                  if (toolFails >= failureCapFor(tc.name) && !brokenTools.has(tc.name)) {
-                    brokenTools.add(tc.name);
-                    console.log(`   🚫 ${tc.name} blocked after ${toolFails} non-param failures this request`);
+                  // Count other failures toward per-tool cap (per camera for
+                  // snapshots: lib/tool-failure-key.ts)
+                  const failKey = failureKey(tc.name, tc.arguments);
+                  const toolFails = (toolFailureCounts.get(failKey) || 0) + 1;
+                  toolFailureCounts.set(failKey, toolFails);
+                  if (toolFails >= failureCapFor(tc.name) && !brokenTools.has(failKey)) {
+                    brokenTools.add(failKey);
+                    console.log(`   🚫 ${failKey} blocked after ${toolFails} non-param failures this request`);
                   }
                 }
                 if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
@@ -2554,7 +2570,7 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
               // having to guess from the prompt's "try something different"
               // policy.
               if (result.error) {
-                const triedSet = new Set<string>(toolFailureCounts.keys());
+                const triedSet = new Set<string>([...toolFailureCounts.keys()].map(toolOfFailureKey));
                 triedSet.add(tc.name); // include the just-failed tool
                 attachPivotHintToError(result, {
                   failedTool: tc.name,

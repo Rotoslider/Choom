@@ -16,6 +16,7 @@ import { getRoomCreatorModel } from '@/lib/group-model-config';
 import { Agent, fetch as undiciFetch } from 'undici';
 import { avatarLink } from '@/lib/choom-avatar';
 import { openTurn } from '@/lib/turns-open';
+import { detectMentions } from '@/lib/room-mentions';
 
 const baseUrl = process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
 // Per-speaker ABSOLUTE turn ceiling (default 15min). Overridable via
@@ -138,21 +139,6 @@ async function ensureScratchChat(participant: { id: string; choomId: string; scr
   });
   await prisma.groupParticipant.update({ where: { id: participant.id }, data: { scratchChatId: chat.id } });
   return chat.id;
-}
-
-// Find which participants the user explicitly addressed. Matches "@Name",
-// "Name:" / "Name," leading address, or a whole-word name anywhere in the
-// message. Returns matched choomIds (empty = address everyone).
-function detectMentions(message: string, participants: Array<{ choomId: string; name: string }>): Set<string> {
-  const matched = new Set<string>();
-  const lower = message.toLowerCase();
-  for (const p of participants) {
-    const n = p.name.toLowerCase();
-    if (n.length < 2) continue;
-    const wordRe = new RegExp(`(^|[^a-z0-9])@?${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i');
-    if (wordRe.test(lower)) matched.add(p.choomId);
-  }
-  return matched;
 }
 
 // Human-readable provenance for "how this room conversation started" — logged to
