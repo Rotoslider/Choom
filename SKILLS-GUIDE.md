@@ -105,6 +105,7 @@ You don't need to do anything special to use built-in skills. Just talk to your 
 | **web-scraping** | "Download that image" | Downloads images with auto-conversion |
 | **image-analysis** | "What's in this image?" | Analyzes images using vision AI |
 | **code-execution** | "Run this Python code..." | Executes code in a sandboxed environment |
+| **code-execution** | "Download that 4K movie for me" | Starts a background job; she's woken in the chat when it ends |
 | **google-gmail** | "Check my inbox" | Lists recent emails |
 | **google-gmail** | "Draft an email to John about..." | Creates a draft email (doesn't send) |
 | **google-gmail** | "Search my emails for invoices" | Searches Gmail with Gmail syntax |

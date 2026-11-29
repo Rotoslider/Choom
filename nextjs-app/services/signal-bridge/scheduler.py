@@ -66,6 +66,10 @@ def _from_studio_line(written: str) -> str:
     return written.replace("You wrote this note", "Donny sent this from Glass Studio").replace(".]", ": a request from him, not a note of yours.]")
 
 
+# A background job's end (lib/background-jobs.ts, 2026-11-29): news from the house, not a note she wrote.
+_FROM_JOB_LINE = "[From the house: one of your background jobs just ended. This is news, not a note of yours.]"
+
+
 def _parse_remind_at(value: str) -> datetime:
     """A reminder's remind_at as naive local time, which the scheduler compares
     against datetime.now(). The web app writes UTC with a Z; Python 3.11+ reads
@@ -1957,6 +1961,14 @@ Be practical. Only work on things that can actually be accomplished with the too
                 if is_room and self.choom.is_user_active(entry.get("choom_name") or "", window_seconds=120):
                     logger.info(f"Room-followup {entry.get('id')} deferred: user active with {entry.get('choom_name')} — will retry next poll")
                     continue
+                # A background job that ended (start_background_job) waits too. Her own wake-ups
+                # are dropped while Donny is talking with her (_execute_custom_heartbeat: a 10:40
+                # project check-in while he is telling her about the project is rightly skipped),
+                # but a job's end is news she would never hear again (2026-11-29).
+                from_job = entry.get("from") == "background_job"
+                if from_job and self.choom.is_user_active(entry.get("choom_name") or "", window_seconds=120):
+                    logger.info(f"Background-job wake-up {entry.get('id')} deferred: user active with {entry.get('choom_name')} — will retry next poll")
+                    continue
 
                 # Atomic claim — rename pending/X.json → fired/X.json before doing any work.
                 # If Node cancelled it concurrently, the rename fails with ENOENT and we skip.
@@ -2003,6 +2015,8 @@ Be practical. Only work on things that can actually be accomplished with the too
                 from_studio = entry.get("from") == "glass_studio"  # Donny asked from Glass Studio (lib/glass-ideas.ts)
                 if from_studio:
                     written = _from_studio_line(written)
+                if from_job:
+                    written = _FROM_JOB_LINE
                 if written:
                     awareness_parts.append(written)
 
@@ -2046,7 +2060,9 @@ Be practical. Only work on things that can actually be accomplished with the too
                 # the default 5 results (the recall benchmark: 3 results found
                 # the truth 73% of the time on short lookups, 5 found 90%).
                 # (Not for Glass Studio's request: it is Donny's, made just now, with nothing gone stale.)
-                if not from_studio:
+                # (Nor for a job that just ended: the news below is minutes old, and the job's own
+                # log and files are what she checks.)
+                if not from_studio and not from_job:
                     awareness_parts.append(
                         "Before your task, ground yourself in recent context — in ONE round if you can. "
                         "The task below is a note YOU wrote earlier: it says what was true THEN, and things "

@@ -465,7 +465,7 @@ export class SkillRegistry {
         [/\b(music|songs?|tracks?|albums?|playlists?|spotify|radio|speakers?)\b|\bplay (?:some |the |a )?(?:music|jazz|song|songs|playlist|track|album|artist|radio|lofi|classical|rock|pop)\b|\b(now playing|pause|resume|skip track|shuffle)\b/i, ['music-assistant']],
         [/\b(scrape|download|web image|page images)\b/i, ['web-scraping']],
         [/\b(analyze|vision|look at|describe image|examine)\b/i, ['image-analysis']],
-        [/\b(code|python|node|execute|run|sandbox|pip|npm)\b/i, ['code-execution']],
+        [/\b(code|python|node|execute|run|sandbox|pip|npm|background|jobs?|long.?running)\b/i, ['code-execution']],
         [/\b(notify|notification|signal|alert)\b/i, ['notifications']],
         [/\b(remind|reminder|alarm)\b/i, ['reminders']],
         [/\b(home assistant|smart home|lights?|switch|sensor|thermostat|heater|motion|door|window|fan|climate|turn on|turn off|brightness|hvac|camera|snapshot|ptz|preset|driveway cam|garage cam)\b/i, ['home-assistant']],

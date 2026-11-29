@@ -10,7 +10,9 @@
  * Per-message play buttons are unaffected.
  *
  * Each poll also says which chat or room this page has open (setHologramViewing): like the web
- * app, the hologram speaks a conversation only while someone at home has it open.
+ * app, the hologram speaks a conversation only while someone at home has it open. While the page is
+ * visible it also says how long ago someone used it (keys, mouse, touch), so a background job's
+ * news goes to Donny's phone when nobody is at the screen (lib/background-jobs.ts).
  *
  * Typing in the chat input or talking into its mic tells the hologram too (hologramTyping,
  * hologramMic), so the Choom turns to listen while Donny is talking to her.
@@ -20,12 +22,16 @@ import { registerAudioPlayer } from './audio-registry';
 let active = false;
 let lastMuted: boolean | null = null;
 let viewing: { chat?: string | null; room?: string | null } = {};
+let lastUsed = 0; // never yet on this page
 
 async function refresh(): Promise<void> {
   try {
     const q = new URLSearchParams();
     if (viewing.chat) q.set('chat', viewing.chat);
     if (viewing.room) q.set('room', viewing.room);
+    if (lastUsed > 0 && document.visibilityState === 'visible' && (viewing.chat || viewing.room)) {
+      q.set('idle', String(Math.round((Date.now() - lastUsed) / 1000)));
+    }
     const qs = q.toString();
     const res = await fetch(`/api/hologram/voice${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
     active = res.ok && (await res.json()).voice === true;
@@ -35,6 +41,10 @@ async function refresh(): Promise<void> {
 }
 
 if (typeof window !== 'undefined') {
+  const used = () => { lastUsed = Date.now(); };
+  for (const e of ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart']) {
+    window.addEventListener(e, used, { passive: true });
+  }
   void refresh();
   setInterval(refresh, 10_000);
   registerAudioPlayer({

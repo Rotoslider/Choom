@@ -161,20 +161,25 @@ export class CodeSandbox {
     return null;
   }
 
-  /** Run a shell command in a project folder */
-  async runCommand(projectFolder: string, command: string, timeoutMs?: number): Promise<ExecutionResult> {
+  /**
+   * The checks every shell command gets (blocked commands, the project folder) and the line bash
+   * runs, with the project's venv activated when it has one. Shared by run_command and
+   * start_background_job (lib/background-jobs.ts). Throws with a message for the Choom.
+   */
+  async prepareCommand(projectFolder: string, command: string): Promise<{ projectDir: string; shellCommand: string }> {
     validateCommand(command);
     const projectDir = this.resolveProject(projectFolder);
+    const venvPython = await this.findVenvPython(projectDir);
+    if (!venvPython) return { projectDir, shellCommand: command };
+    const venvDir = path.dirname(path.dirname(venvPython));
+    return { projectDir, shellCommand: `source "${path.join(venvDir, 'bin', 'activate')}" && ${command}` };
+  }
+
+  /** Run a shell command in a project folder */
+  async runCommand(projectFolder: string, command: string, timeoutMs?: number): Promise<ExecutionResult> {
+    const { projectDir, shellCommand } = await this.prepareCommand(projectFolder, command);
     const timeout = Math.min(timeoutMs || DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS);
     const start = Date.now();
-
-    // Auto-activate venv if available
-    const venvPython = await this.findVenvPython(projectDir);
-    let shellCommand = command;
-    if (venvPython) {
-      const venvDir = path.dirname(path.dirname(venvPython));
-      shellCommand = `source "${path.join(venvDir, 'bin', 'activate')}" && ${command}`;
-    }
 
     // Track GPU-intensive commands. Two patterns:
     // 1. Long-running foreground commands (timeout > 60s) — training, inference

@@ -45,6 +45,7 @@ const store = globalThis as unknown as {
   __choomHologramListeners?: Set<Listener>;
   __choomHologramVoice?: { voice: boolean; at: number };
   __choomHologramViewing?: Map<string, number>;
+  __choomHologramTouched?: Map<string, number>;
   __choomHologramMuted?: boolean;
   __choomTravelGlass?: { voice: boolean; at: number; ip: string };
 };
@@ -201,6 +202,30 @@ export function markViewing(kind: 'chat' | 'room', id: string, place: GlassPlace
 function isViewing(kind: 'chat' | 'room', id: string | null, place: GlassPlace): boolean {
   const at = id ? viewing.get(`${place}:${kind}:${id}`) : undefined;
   return at !== undefined && Date.now() - at < VOICE_FRESH_MS;
+}
+
+// When someone last used (keys, mouse, touch) a page that had the conversation open, per conversation.
+const touched = (store.__choomHologramTouched ??= new Map<string, number>());
+const AT_SCREEN_MS = 5 * 60_000;
+
+/** A page with this chat or room open was used `idleSeconds` ago (the same hand-off poll, lib/hologram-voice.ts). */
+export function markTouched(kind: 'chat' | 'room', id: string, idleSeconds: number, place: GlassPlace = 'home'): void {
+  const key = `${place}:${kind}:${id}`;
+  const at = Date.now() - Math.max(0, idleSeconds) * 1000;
+  if (at > (touched.get(key) ?? 0)) touched.set(key, at);
+}
+
+/**
+ * Donny is at this conversation: a browser at home (or the travel glass) has it open AND someone used
+ * that page in the last 5 minutes. Open alone isn't enough: Eve's chat stayed open on the desk while he
+ * was outside bolting down beams, and her background-job news would have stayed on that screen
+ * (2026-11-29). A page from before this change reports no use, so it counts as nobody there.
+ */
+export function ownerAtConversation(kind: 'chat' | 'room', id: string): boolean {
+  return (['home', 'travel'] as GlassPlace[]).some((place) => {
+    if (!isViewing(kind, id, place)) return false;
+    return Date.now() - (touched.get(`${place}:${kind}:${id}`) ?? 0) < AT_SCREEN_MS;
+  });
 }
 
 function isOpen(turn: HologramTurn, place: GlassPlace): boolean {

@@ -57,7 +57,9 @@ export interface QueueEntry {
   previous_prompt?: string;
   // Glass Studio asked her for ideas for one of her looks (lib/glass-ideas.ts, 2026-11-09): Donny sent it,
   // so the scheduler says so instead of "you wrote this note". look: the look it asks about.
-  from?: 'glass_studio';
+  // 'background_job': one of her jobs ended (lib/background-jobs.ts, 2026-11-29). The scheduler waits
+  // while Donny is talking with her instead of dropping it, and skips the "ground yourself" boilerplate.
+  from?: 'glass_studio' | 'background_job';
   look?: string;
 }
 

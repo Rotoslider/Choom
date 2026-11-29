@@ -15,7 +15,7 @@
  */
 import { NextResponse } from 'next/server';
 import {
-  atTravelGlass, forwardedFor, fromTravelGlass, hologramVoiceActive, markViewing, requestFromAway,
+  atTravelGlass, forwardedFor, fromTravelGlass, hologramVoiceActive, markTouched, markViewing, requestFromAway,
   setHologramVoice, setTravelGlassVoice, travelGlassActive,
 } from '@/lib/hologram-bus';
 import { setGlassReported } from '@/lib/glass-power';
@@ -32,6 +32,12 @@ export async function GET(request: Request) {
     const place = travel ? 'travel' : 'home';
     if (chat) markViewing('chat', chat, place);
     if (room) markViewing('room', room, place);
+    // Seconds since someone used this page (only sent while it's visible): who is at the screen.
+    const idle = Number(params.get('idle'));
+    if (params.has('idle') && Number.isFinite(idle)) {
+      if (chat) markTouched('chat', chat, idle, place);
+      if (room) markTouched('room', room, idle, place);
+    }
   }
   if (travel) return NextResponse.json({ voice: travelGlassActive() });
   return NextResponse.json({ voice: hologramVoiceActive() && !away });

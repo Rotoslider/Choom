@@ -2260,6 +2260,7 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
               'search_youtube', 'get_video_details', 'get_channel_info', 'get_playlist_items',
               'list_self_followups',
               'list_my_rooms', 'read_room', 'search_rooms',
+              'check_background_jobs',
             ]);
 
             const iterationResults: ToolResult[] = [];
@@ -2279,6 +2280,8 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
               // pre-patch output — her verifications looked like no-ops, then
               // the repeat detector killed the turn for "looping" (2026-08-25).
               'run_ssh_command', 'ssh_copy_file',
+              // A job's state and log move on between calls (lib/background-jobs.ts).
+              'check_background_jobs',
               'start_freecad', 'create_freecad_document', 'create_freecad_part',
               'edit_freecad_object', 'delete_freecad_object', 'list_freecad_objects',
               'freecad_view', 'save_freecad_document', 'close_freecad_document',

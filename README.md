@@ -38,6 +38,7 @@ All 133 built-in tools are organized into 31 modular **skills** with progressive
 - **Image Attachment**: Attach images in the web GUI (paperclip, drag-and-drop, clipboard paste) or send via Signal for Optic analysis
 - **Project Management**: Live dashboard for workspace projects with per-project iteration limits, auto-refresh, automatic Choom assignment tracking, and project rename tool. **Per-chat working folder**: with no project active a Choom defaults to her own `selfies_<name>/` folder (and `choom_commons/` for cross-Choom work) — no forced "home project" leaking into unrelated chats. Pin a project for a whole conversation either from the **"Working in" dropdown** in the chat header or just by **saying "we're working in project X"** (the project is stored on the chat and persists across messages — and across the web↔Signal boundary, so you can set it from your phone). A Choom can still create a dedicated project with `workspace_create_project` whenever the work genuinely warrants one
 - **Code Sandbox**: Execute Python and Node.js code in workspace projects with venv/npm support, package installation, timeout enforcement, and output truncation
+- **Background Jobs**: A Choom starts a long command (a big download, a render, a training run) with `start_background_job`; it runs apart from the app, survives app restarts, and when it ends she is woken with its exit code and the end of its log, in the chat where she started it (and on Signal when that chat isn't open on screen)
 - **Remote SSH Access**: Per-Choom opt-in SSH access through the owner's configured OpenSSH client, managed in **Edit Choom → Permissions**
 - **Web Scraping & Downloads**: Full JavaScript-rendered page scraping via headless Chromium (`scrape_page_content`) with text extraction and image discovery — works on SPAs, product pages, and dynamic sites. Also static HTML image scraping (`scrape_page_images`), image downloads with WebP-to-PNG auto-conversion (`download_web_image`), and file downloads (`download_web_file` for PDFs, docs, etc.)
 - **PDF Generation & Reading**: Markdown-to-PDF with embedded images (`![caption](path)` syntax + explicit images array) via pdfkit; text extraction from PDFs via `pdftotext` with optional page range
@@ -128,7 +129,7 @@ nextjs-app/
       pdf-processing/               2 tools (generate PDF, read PDF)
       web-scraping/                 5 tools (scrape content w/ JS rendering, scrape images, download image, download file, fetch URL)
       image-analysis/               1 tool (vision analysis)
-      code-execution/               6 tools (execute, venv, install, run command, SSH command, SSH copy)
+      code-execution/               9 tools (execute, venv, install, run command, background jobs: start/check/stop, SSH command, SSH copy)
       notifications/                2 tools (Signal notifications, heartbeat complete)
       reminders/                    2 tools (create, list reminders)
       plan-mode/                    3 tools (create, execute, adjust plans)
@@ -783,8 +784,21 @@ Long-term memories use SQLite plus ChromaDB in the memory server; chats, setting
 - `execute_code` - Run Python or Node.js code in a workspace project (auto-activates venv, 30s default / 120s max timeout, 50KB output truncation)
 - `create_venv` - Create a Python venv or initialize a Node.js project (`npm init`)
 - `install_package` - Install pip or npm packages with name validation
-- `run_command` - Run arbitrary shell commands in a project folder (with timeout)
+- `run_command` - Run arbitrary shell commands in a project folder and wait for them (330 s default, 600 s max)
+- `start_background_job` - Start a long shell command in the background; she is woken when it ends (see Background jobs below)
+- `check_background_jobs` - Her jobs, running or ended in the last day: state, run time, exit code, the end of each log
+- `stop_background_job` - Stop one of her running jobs and everything it started (no wake-up for it)
 - `run_ssh_command` - Run a non-interactive command on a remote host. Available only when **Edit Choom → Permissions → Allow remote SSH** is enabled for that Choom.
+
+#### Background jobs
+
+Before November 2026 a Choom could only wait for a long command inside her turn: Eve started a download with `nohup … &` and then slept 60, 180 and 90 seconds to check on it, her chat busy the whole time, and one command can wait 10 minutes at most. Now:
+
+- `start_background_job {project_folder, command, label?, when_done?, max_hours?}` checks the command the way `run_command` does (blocked commands, the key guard, the old NUC path, the project's venv), leaves out a `nohup` in front and an `&` at the end, and hands it to `scripts/background-job-runner.mjs`. The runner starts itself a second time and exits, so the process that runs the job is re-parented to launchd and is in a session of its own: restarting the app (`com.choom.dev`, or the Sunday 1:30 restart) doesn't end it. A reboot does; the job then shows as *lost* and she is told.
+- The command runs in bash in its own process group, with the sandbox's environment (no keys), its output in `<project>/job_logs/<id>.log`. It is stopped after `max_hours` (12 at most). A Choom has up to 3 jobs running at once.
+- When the command ends, the runner calls `POST /api/background-jobs {id}` (on `http://127.0.0.1:3000`), every 30 s until the app takes it. A watcher in the app (every 20 s, started with the skills) catches anything missed. Not while she is in another turn: then it waits for that turn to end.
+- Started in her 1:1 chat with Donny (web, tower and Signal share it), she is woken there with a hidden note from the house (`note: true` on `/api/chat`, like the welcome back), with the exit code, the last 20 lines of the log and her own `when_done` note, held to the 20 rounds of a turn nobody asked for. Unless he is at that chat, her answer also goes to his phone (the bridge's notification queue). "At that chat" means a browser at home (or the travel glass) has it open and someone used that page in the last 5 minutes: the hand-off poll (`lib/hologram-voice.ts`) reports how long ago the visible page was last touched (`ownerAtConversation` in `lib/hologram-bus.ts`). A chat merely left open on the desk counts as nobody there. Started anywhere else (a heartbeat, a group room, a delegation), it comes back as a self-followup due now (`from: "background_job"`), so the bridge wakes her as her own wake-ups do, with two differences: while Donny is talking with her it waits and tries again each minute (her own wake-ups are skipped then), and it doesn't carry the "ground yourself first" instructions. For a room she is told which one, to answer there with `talk_with_sisters`.
+- A job she stops, or one that ends before `start_background_job` returns, wakes nobody (she already knows). Each job is a folder in `data/background_jobs/<id>/` (`job.json`, `run.json`, `result.json`, `stop.json`, `delivered.json`), removed a week after its wake; the log stays in her folder. `lib/background-jobs.ts` has the details; `GET /api/background-jobs` lists every job (home only).
 
 #### Remote SSH
 
@@ -1093,7 +1107,7 @@ skill-name/
 | `pdf-processing` | 2 | Markdown-to-PDF generation + PDF text extraction |
 | `web-scraping` | 3 | Page image scraping, image/file downloads |
 | `image-analysis` | 1 | Vision LLM analysis (workspace, URL, or base64) |
-| `code-execution` | 5 | Python + Node.js sandbox with venv/npm support; permission-gated remote SSH |
+| `code-execution` | 9 | Python + Node.js sandbox with venv/npm support; background jobs that wake her when they end; permission-gated remote SSH |
 | `notifications` | 1 | Proactive Signal message delivery |
 | `reminders` | 2 | Timed Signal reminders (create + list) |
 | `plan-mode` | 3 | Structured multi-step plans: create, execute, adjust |
@@ -1965,6 +1979,8 @@ SQLite via Prisma ORM. (dev.db)
 
 ### Notifications
 - `POST /api/notifications` - Queue a notification for Signal delivery
+- `GET /api/background-jobs` - Every Choom background job: state, the end of its log, how its wake went (home only)
+- `POST /api/background-jobs` - A job's runner, once its command ended: wakes the Choom (`{taken: false}` = ask again)
 - `GET /api/notifications` - List pending notifications
 - `DELETE /api/notifications` - Mark notifications as delivered
 
