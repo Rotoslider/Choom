@@ -1372,7 +1372,7 @@ const MORNING_FROM = setting('morningFrom', 5);  // from here on, the desk count
 let debugHour = null;     // debug: pretend it's this hour (/control {"hour": 23})
 let debugJaw = null;      // debug: hold the mouth open this far (/control {"jaw": 0.6})
 let debugSleep = false;   // debug: doze off now, however early or busy it is (/control {"sleep": true})
-let presence = { home: null, desk: null, bed: null }; // from Home Assistant; see onPresence
+let presence = { home: null, desk: null, bed: null, deskSure: null }; // from Home Assistant; see onPresence
 let gaze = { looking: false, face: false };          // from the tower's camera; see onGaze
 const hourNow = () => debugHour ?? new Date().getHours();
 function sleepy() {
@@ -2969,12 +2969,15 @@ function noteTalk(id) {
 // others smile); getting into bed puts the glass to sleep whatever the hour, and getting up wakes it.
 // From 11 pm to 5 am only coming home does: up for the kitchen and back to bed, or a minute at the
 // desk, leaves her asleep (typing, talking and the buttons still wake her).
+// Sitting down means deskSure: the office zone backed up by the camera or the keyboard and mouse
+// (server.py DeskCheck). The bare zone woke Genesis for a curtain and for Donny on the loveseat (Dec 1);
+// it still keeps her awake at the desk from 5 am (sleepy).
 function onPresence(next) {
   const was = presence;
   const pick = (role) => (role in next ? next[role] : presence[role]); // roles not reported stay as they were
-  presence = { home: pick('home'), desk: pick('desk'), bed: pick('bed') };
+  presence = { home: pick('home'), desk: pick('desk'), bed: pick('bed'), deskSure: pick('deskSure') };
   const night = hourNow() >= SLEEP_FROM || hourNow() < MORNING_FROM;
-  const arrived = (was.home === false && presence.home === true) || (!night && was.desk === false && presence.desk === true);
+  const arrived = (was.home === false && presence.home === true) || (!night && was.deskSure === false && presence.deskSure === true);
   const gotUp = !night && was.bed === true && presence.bed === false;
   if (arrived || gotUp) lastActivity = performance.now();
   if (arrived && presence.bed !== true) {

@@ -475,16 +475,19 @@ image_cache = {}  # the last few pictures fetched for the page: id -> (content t
 # When Donny sits back down after a while away, the Choom he last talked with welcomes him back (the
 # Choom app's /api/hologram/welcome picks her and gives her a note; she knows from their conversation
 # where he went). He's at the desk while the camera sees his face, or the room sensor counts him there
-# (its office zone, a minute in a row), or he has used the NUC's keyboard or mouse in the last 30 seconds
-# and the camera saw him in the last 5 minutes. GNOME also resets its idle time when the screens wake (a
-# Choom starting to talk woke them then) or the monitor layout is reapplied, which kept "bringing him
-# back" while he was out at the gate, so input alone doesn't count.
+# (its office zone, a minute in a row) and something backs it up (DeskCheck), or he has used the NUC's
+# keyboard or mouse in the last 30 seconds and the camera saw him in the last 5 minutes. GNOME also
+# resets its idle time when the screens wake (a Choom starting to talk woke them then) or the monitor
+# layout is reapplied, which kept "bringing him back" while he was out at the gate, so input alone
+# doesn't count.
 WELCOME_AFTER_S = float(os.environ.get("HOLOGRAM_WELCOME_AFTER_S", 20 * 60))  # away at least this long
 WELCOME_EVERY_S = 60 * 60        # at most one welcome back an hour (two hours until 2026-10-30: back from 22 min outside, 35 min after the last one, went unwelcomed)
 WELCOME_HOURS = (7, 23)          # not at night
 MORNING = (5, 4 * 60 * 60)       # but back after a night away (4 h or more) counts from 5 am: up at
                                  # 6:43 after 518 minutes away went unwelcomed as "night" (2026-10-13)
 INPUT_COUNTS_S = 5 * 60          # keyboard and mouse count as him only this long after the camera saw him
+DESK_INPUT_S = 2 * 60            # the office zone counts once the keyboard or mouse was used in this long ...
+INPUT_SPREAD_S = 3               # ... at least twice, this far apart (one touch can be a bump)
 DESK = HERE / "desk.json"        # when he was last here and last welcomed back, kept across relaunches: the
                                  # Studio's 4:12 am relaunch after a build started his time away over, and
                                  # Genesis welcomed him back from 7 h 54 min away as "205 minutes" (2026-10-17)
@@ -594,11 +597,59 @@ def save_desk(here, welcomed):
         pass
 
 
+class DeskCheck:
+    """Is the room sensor's desk really Donny? Its office zone alone isn't enough: on Dec 1 a curtain in
+    a 22 mph gust (3:49 pm) and Donny on the loveseat 3 feet away, still, on the phone (7:46 pm) each read
+    as a minute there, and Genesis woke and welcomed him back to an empty desk. The zone counts once the
+    camera sees him or saw him in the last INPUT_COUNTS_S, or the keyboard or mouse is in use (touched at
+    least twice, INPUT_SPREAD_S apart, in the last DESK_INPUT_S: reaching across the desk for a tissue, or
+    GNOME resetting its idle time, is one touch), and then holds for as long as the zone does: in the half
+    dark the camera may not see him for half an hour (2026-10-20), and he won't type the whole time."""
+
+    def __init__(self):
+        self.touches = collections.deque()  # when the keyboard or mouse was used, from GNOME's idle time
+        self.seen_at = float("-inf")  # the camera saw him (or, from desk.json, the last run had him here)
+        self.sure = False
+        self.checked = False  # no answer for the page until the first look: a relaunch's first "no" and the
+                              # "yes" five seconds later read as sitting down, and Eve waved (Dec 1)
+
+    def update(self, now, zone, face, idle):
+        self.checked = True
+        if face:
+            self.seen_at = now
+        if idle is not None:
+            at = now - idle
+            if not self.touches or at - self.touches[-1] > 1:  # used again since the last look
+                self.touches.append(at)
+        while self.touches and now - self.touches[0] > DESK_INPUT_S:
+            self.touches.popleft()
+        typing = len(self.touches) >= 2 and self.touches[-1] - self.touches[0] >= INPUT_SPREAD_S
+        if not zone:
+            self.sure = False
+        elif face or now - self.seen_at < INPUT_COUNTS_S or typing:
+            self.sure = True
+        return self.sure
+
+
+desk_check = DeskCheck()
+
+
+def announce_desk(sure):
+    """The page wakes her and has her greet him when the desk is really him (deskSure), not on the bare
+    zone. Also called again if the presence watcher's newer entry carried an older answer."""
+    if latest.get("presence"):
+        entry = {**latest["presence"], "deskSure": sure}
+        latest["presence"] = entry
+        broadcast(entry)
+
+
 def welcome_watch():
     # A relaunch carries on from the last run's desk.json; with none, he counts as here at the start.
     saved_here, last_welcome = desk_saved()
     present_at = saved_here or time.time()
     places, was_here, face_seen, saved_at = [], [not saved_here], present_at, 0.0
+    if saved_here:
+        desk_check.seen_at = saved_here  # here moments before a relaunch: still at the desk, not just sat down
     while True:
         time.sleep(5)
         try:
@@ -610,14 +661,19 @@ def welcome_watch():
             if face or not latest.get("eyes_camera"):
                 face_seen = time.time()  # (no camera: input alone decides, as before)
             # The room sensor too: at the desk in the half dark, facing the monitors, the camera beside them
-            # didn't see his face for 25 minutes and his good morning waited until 6:15 (2026-10-20).
+            # didn't see his face for 25 minutes and his good morning waited until 6:15 (2026-10-20). Only
+            # once it's backed up by the camera or the keyboard and mouse (DeskCheck).
             presence = latest.get("presence") or {}
-            desk = presence.get("desk") is True
+            zone = presence.get("desk") is True
+            desk = desk_check.update(time.time(), zone, face, idle)
+            if presence and presence.get("deskSure") != desk:
+                announce_desk(desk)
             here = face or desk or (idle is not None and idle < 30 and time.time() - face_seen < INPUT_COUNTS_S)
-            latest["welcome_watch"] = {"face": face, "desk": desk, "idle": None if idle is None else round(idle),
+            latest["welcome_watch"] = {"face": face, "desk": desk, "zone": zone,
+                                       "idle": None if idle is None else round(idle),
                                        "here": here, "unseen_for": round(time.time() - present_at)}
             if here != was_here[0]:  # log each leaving and coming back (and why he counted as here)
-                log_entry({"kind": "desk", "here": here, "face": face, "desk": desk,
+                log_entry({"kind": "desk", "here": here, "face": face, "desk": desk, "zone": zone,
                            "idle": None if idle is None else round(idle), "after": round(time.time() - present_at)})
                 was_here[0] = here
                 if not here:
@@ -1181,6 +1237,8 @@ def presence_watch():
                 f"; not found in Home Assistant: {', '.join(gone)}" if gone else "")
             if now != last:
                 entry = {"type": "presence", **now, "time": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                if desk_check.checked:
+                    entry["deskSure"] = desk_check.sure and now.get("desk") is True
                 latest["presence"] = entry
                 broadcast(entry)
                 last = now

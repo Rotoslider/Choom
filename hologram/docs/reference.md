@@ -665,8 +665,10 @@ reads exactly that value:
 - **An entity that's gone** (renamed or removed in Home Assistant) leaves only its role unknown; the
   others go on. `/status` `presence_state` names it ("not found in Home Assistant").
 - **What each role does.**
-  - Coming home or sitting at the desk wakes the Choom on the glass, and she greets you. From 5 am she
-    stays awake while you're at the desk, and it counts as being there for the welcome back.
+  - Coming home or sitting at the desk wakes the Choom on the glass, and she greets you. Sitting at the
+    desk is the office zone backed up by the camera or the keyboard and mouse (`deskSure`, see Welcome
+    back); the zone alone doesn't wake her. From 5 am she stays awake while the zone says you're at the
+    desk, backed up or not.
   - Getting into bed puts the glass to sleep at any hour; getting up wakes it.
   - A sound near the tower (tower_ears thinks someone is talking) holds off the Chooms' quiet turns,
     but never keeps her awake or wakes her: the first night it woke her each time Donny turned over.
@@ -771,8 +773,7 @@ When you sit back down after a while away (20 minutes by default), the Choom you
 to one welcomes you back.
 
 **Being at the desk.** `server.py` counts you at the desk while the camera sees your face, while the
-room sensor counts you there (Presence's `desk`, a minute in a row in the office zone), or while both
-of these hold:
+room sensor counts you there and something backs it up (below), or while both of these hold:
 - the NUC's keyboard or mouse was used in the last 30 seconds (GNOME's idle time);
 - the camera saw you in the last 5 minutes.
 
@@ -780,6 +781,17 @@ GNOME also resets its idle time when the screens wake or the monitor layout is r
 alone doesn't count. Without a camera, input alone decides. The room sensor was added after Oct 20:
 working at the monitors in the half dark, Donny sat at the desk from 5:50 and the camera beside them
 didn't see his face until 6:15, so his good morning waited until then.
+
+**The room sensor needs backing up** (`DeskCheck`, since Dec 1). Presence's `desk` (a minute in a row
+in the office zone) counts once the camera sees you or saw you in the last 5 minutes, or the keyboard
+or mouse is in use: touched at least twice, 3 seconds or more apart, in the last 2 minutes. Then it
+holds for as long as the zone does, so in the dark you don't have to keep typing. On Dec 1 the zone
+alone read a curtain in a 22 mph gust (3:49 pm) and Donny sitting still on the loveseat 3 feet away
+(7:46 pm) as a minute at the desk, and Genesis woke and welcomed him back each time. One touch isn't
+enough: reaching across the desk for a tissue, or GNOME resetting its idle time, is one. The page
+gets the answer as `deskSure` in presence events (none until the first check, and a relaunch while
+you're here carries on from `desk.json`, so a restart isn't you sitting down); `desk` lines in
+telemetry log it as `desk`, with the bare zone as `zone`.
 
 **Across relaunches.** The last time you were at the desk (saved each minute while you are, and the
 moment you leave) and the last welcome are kept in `desk.json` beside `server.py`, so a relaunch
