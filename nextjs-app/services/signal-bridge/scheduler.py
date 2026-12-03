@@ -2854,6 +2854,9 @@ Be practical. Only work on things that can actually be accomplished with the too
                 # Each file on its own: a dropped dev.db upload used to end the
                 # whole job, so the small files after it were never sent and
                 # the message named only the error (2026-10-30).
+                size = os.path.getsize(local_path)
+                prefix = drive_name.split(date_stamp)[0]  # "dev-", "memories-", ...
+                self._make_room_on_drive(google, folder_id, prefix, size)
                 try:
                     result = google.upload_to_drive(local_path, folder_id, drive_name)
                 except Exception as e:
@@ -2865,7 +2868,12 @@ Be practical. Only work on things that can actually be accomplished with the too
                     logger.info(f"Backed up {label} as {drive_name}")
                 else:
                     logger.error(f"Failed to back up {label}")
-                    failed.append(label)
+                    free = self._drive_free_bytes(google)
+                    if free is not None and free < size:
+                        failed.append(f"{label} (Google Drive is full: {free / 1e9:.1f} GB free, "
+                                      f"it needs {size / 1e9:.1f} GB)")
+                    else:
+                        failed.append(label)
 
             # Upload transactionally consistent database snapshots.
             for base_name in ("dev.db", "memories.db"):
@@ -2926,10 +2934,11 @@ Be practical. Only work on things that can actually be accomplished with the too
 
             if uploaded:
                 logger.info(f"Full backup complete: {', '.join(uploaded)}")
-                self._rotate_backups(google, folder_id, "dev-", 5)
-                self._rotate_backups(google, folder_id, "memories-", 5)
-                self._rotate_backups(google, folder_id, "reference-images-", 5)
-                self._rotate_backups(google, folder_id, "config-bundle-", 5)
+                keep = self.DRIVE_BACKUPS_KEEP
+                self._rotate_backups(google, folder_id, "dev-", keep)
+                self._rotate_backups(google, folder_id, "memories-", keep)
+                self._rotate_backups(google, folder_id, "reference-images-", keep)
+                self._rotate_backups(google, folder_id, "config-bundle-", keep)
             else:
                 logger.warning("Full backup: no files were uploaded")
 
@@ -3042,6 +3051,55 @@ Be practical. Only work on things that can actually be accomplished with the too
                 )
             except Exception:
                 pass
+
+    # Copies of each daily backup kept on Google Drive (Donny, 2026-12-03). The Drive
+    # holds 18.25 GB and dev.db is ~2.7 GB: five copies (13.6 GB) left no room for the
+    # next one, and the old ones are only deleted after a good upload.
+    DRIVE_BACKUPS_KEEP = 3
+    DRIVE_SPACE_MARGIN = 200 * 1024 * 1024
+
+    def _drive_free_bytes(self, google) -> Optional[int]:
+        """Free space on the Google account, or None when unknown or unlimited."""
+        try:
+            quota = google.drive_service.about().get(fields="storageQuota").execute()["storageQuota"]
+            if not isinstance(quota, dict) or "limit" not in quota:
+                return None
+            return int(quota["limit"]) - int(quota.get("usage", 0))
+        except Exception as e:
+            logger.warning(f"Could not read Google Drive space: {e}")
+            return None
+
+    def _make_room_on_drive(self, google, folder_id: str, prefix: str, needed: int) -> None:
+        """Delete this backup's oldest copies until `needed` bytes fit on Drive.
+
+        Keeps at least DRIVE_BACKUPS_KEEP - 1 old copies (the new upload brings it back
+        to DRIVE_BACKUPS_KEEP), so a failed upload never leaves fewer than that. Without
+        this a full Drive refused the new copy every day, and the rotation that frees
+        space only runs after a good upload (2026-12-03)."""
+        free = self._drive_free_bytes(google)
+        if free is None or free >= needed + self.DRIVE_SPACE_MARGIN:
+            return
+        try:
+            files = google.drive_service.files().list(
+                q=f"'{folder_id}' in parents and name contains '{prefix}' and trashed=false",
+                fields='files(id, name, size, createdTime)',
+                orderBy='createdTime',
+                pageSize=100,
+            ).execute().get('files', [])
+        except Exception as e:
+            logger.warning(f"Could not list {prefix}* backups to make room: {e}")
+            return
+        files = [f for f in files if f.get('name', '').startswith(prefix)]
+        keep_at_least = max(self.DRIVE_BACKUPS_KEEP - 1, 1)
+        while free < needed + self.DRIVE_SPACE_MARGIN and len(files) > keep_at_least:
+            old = files.pop(0)
+            try:
+                google.drive_service.files().delete(fileId=old['id']).execute()
+            except Exception as e:
+                logger.warning(f"Could not delete {old['name']} to make room: {e}")
+                return
+            free += int(old.get('size') or 0)
+            logger.info(f"Backup rotation: deleted {old['name']} early to make room on Google Drive")
 
     def _rotate_backups(self, google, folder_id: str, prefix: str, keep: int):
         """Delete old backups, keeping only the most recent N files matching prefix"""

@@ -139,5 +139,96 @@ class BackupJobKeepsGoing(unittest.TestCase):
         m._rotate_backups.assert_called()
 
 
+
+
+def fake_drive(limit, usage, files):
+    """A Drive with a quota and one folder of backups (oldest first); records deletes."""
+    g = mock.Mock()
+    state = {"usage": usage, "deleted": []}
+    by_id = {f["id"]: f for f in files}
+
+    def about_execute():
+        q = {"usage": str(state["usage"])}
+        if limit is not None:
+            q["limit"] = str(limit)
+        return {"storageQuota": q}
+
+    def delete(fileId):
+        state["deleted"].append(by_id[fileId]["name"])
+        state["usage"] -= int(by_id[fileId]["size"])
+        return mock.Mock(execute=lambda: None)
+
+    g.drive_service.about.return_value.get.return_value.execute.side_effect = about_execute
+    g.drive_service.files.return_value.list.return_value.execute.side_effect = (
+        lambda: {"files": [f for f in files if f["name"] not in state["deleted"]]})
+    g.drive_service.files.return_value.delete.side_effect = delete
+    return g, state
+
+
+def backups(prefix, days, size):
+    return [{"id": f"{prefix}{d}", "name": f"{prefix}2026-{d}.db", "size": str(size)} for d in days]
+
+
+class DriveRoom(unittest.TestCase):
+    def manager(self):
+        return scheduler.ScheduledTaskManager.__new__(scheduler.ScheduledTaskManager)
+
+    def test_keeps_three_copies(self):
+        self.assertEqual(scheduler.ScheduledTaskManager.DRIVE_BACKUPS_KEEP, 3)
+
+    def test_nothing_is_deleted_when_it_fits(self):
+        g, state = fake_drive(18_250_000_000, 10_000_000_000, backups("dev-", ["11-30", "12-01", "12-02"], 2_730_000_000))
+        self.manager()._make_room_on_drive(g, "folder", "dev-", 2_740_000_000)
+        self.assertEqual(state["deleted"], [])
+
+    def test_the_dec_3_full_drive_frees_the_oldest_copy_first(self):
+        # 2026-12-03: 15.89 of 18.25 GB used, five dev.db copies, the new one 2.74 GB.
+        five = backups("dev-", ["11-28", "11-29", "11-30", "12-01", "12-02"], 2_720_000_000)
+        g, state = fake_drive(18_250_000_000, 15_890_000_000, five)
+        self.manager()._make_room_on_drive(g, "folder", "dev-", 2_740_000_000)
+        self.assertEqual(state["deleted"], ["dev-2026-11-28.db"])
+
+    def test_never_leaves_fewer_than_two_old_copies(self):
+        g, state = fake_drive(10_000, 9_990, backups("dev-", ["11-30", "12-01", "12-02"], 100))
+        self.manager()._make_room_on_drive(g, "folder", "dev-", 5_000)
+        self.assertEqual(state["deleted"], ["dev-2026-11-30.db"])
+
+    def test_only_files_of_that_backup_are_touched(self):
+        files = backups("memories-", ["11-28"], 10_000_000_000) + backups("dev-", ["11-29", "11-30", "12-01"], 1)
+        g, state = fake_drive(18_250_000_000, 18_000_000_000, files)
+        self.manager()._make_room_on_drive(g, "folder", "dev-", 2_740_000_000)
+        self.assertNotIn("memories-2026-11-28.db", state["deleted"])
+
+    def test_unknown_or_unlimited_space_deletes_nothing(self):
+        g, state = fake_drive(None, 15_890_000_000, backups("dev-", ["11-28", "11-29", "11-30"], 2_700_000_000))
+        self.manager()._make_room_on_drive(g, "folder", "dev-", 2_740_000_000)
+        self.assertEqual(state["deleted"], [])
+        broken = mock.Mock()
+        broken.drive_service.about.side_effect = RuntimeError("offline")
+        self.manager()._make_room_on_drive(broken, "folder", "dev-", 1)  # no exception
+
+    def test_a_full_drive_is_named_in_the_message_and_rotation_keeps_three(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            dev, mem = root / "dev.db", root / "memories.db"
+            dev.write_bytes(b"d" * 5000)
+            mem.write_bytes(b"m")
+            google, _ = fake_drive(2_000_000_000, 1_999_999_000, [])
+            google.creds = None
+            google.upload_to_drive.side_effect = lambda path, folder, name: None if name.startswith("dev-") else {"id": name}
+            m = self.manager()
+            m._create_local_snapshot = lambda: {"dev.db": dev, "memories.db": mem}
+            m._get_or_create_backup_folder = lambda g: "folder"
+            m._rotate_backups = mock.Mock()
+            m.send_message_to_owner = mock.Mock()
+            with mock.patch.object(scheduler, "get_google_client", return_value=google), \
+                    mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
+                    mock.patch.object(scheduler, "APP_ROOT", str(root)):
+                m._backup_databases()
+        text = m.send_message_to_owner.call_args[0][0]
+        self.assertIn("dev.db (Google Drive is full: 0.0 GB free, it needs 0.0 GB) did not reach Google Drive", text)
+        self.assertEqual({c.args[3] for c in m._rotate_backups.call_args_list}, {3})
+
+
 if __name__ == "__main__":
     unittest.main()
