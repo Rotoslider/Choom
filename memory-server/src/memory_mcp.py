@@ -464,9 +464,13 @@ class RobustMemorySystem:
         try:
             # Use a good general-purpose model that works offline
             model_name = "all-MiniLM-L6-v2"  # Fast, good quality, 384 dimensions
+            # CPU, not the GPU (MPS): the conversation index runs its own models on MPS from
+            # its ingest thread, and two threads using MPS at once abort the whole process
+            # ("failed assertion _status < MTLCommandBufferStatusCommitted", 2026-12-03).
+            # CPU vectors are the same (cosine 1.000000 against 300 stored ones); ~13 ms a memory.
             # Suppress noisy model load report (UNEXPECTED position_ids key is harmless)
             with contextlib.redirect_stdout(StringIO()), contextlib.redirect_stderr(StringIO()):
-                self.embedding_model = SentenceTransformer(model_name, local_files_only=True)
+                self.embedding_model = SentenceTransformer(model_name, local_files_only=True, device="cpu")
             self.logger.info("Embedding model '%s' loaded successfully", model_name)
 
         except Exception as e:
