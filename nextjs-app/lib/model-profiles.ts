@@ -305,7 +305,13 @@ export const BUILTIN_VISION_PROFILES: VisionModelProfile[] = [
     builtIn: true,
     maxTokens: 8192,
     temperature: 1.0,
-    maxImageDimension: 1536,
+    // Its own size (768 x 768 worth of pixels: a camera frame goes as
+    // 1024 x 576) loses what the Chooms look for on the homestead cameras. On
+    // six detail questions about a 4K tower view, three looks each: 1024 wide
+    // 7/18 right, 1536 9/18, 2048 12/18, 2560 10/18, 3840 12/18, all in 9-13 s.
+    // 2048 costs about 2,500 prompt tokens a picture.
+    customImageSize: true,
+    maxImageDimension: 2048,
     maxImageSizeBytes: 20 * 1024 * 1024,
     supportedFormats: ['png', 'jpeg', 'webp', 'gif'],
     reasoningEffort: 'low',

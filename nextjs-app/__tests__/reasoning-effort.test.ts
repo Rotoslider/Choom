@@ -9,7 +9,7 @@ const mockFetch = jest.fn();
 jest.mock('undici', () => ({ Agent: class {}, fetch: (...args: unknown[]) => mockFetch(...args) }));
 
 import { LLMClient, reasoningEffortFor } from '../lib/llm-client';
-import { findLLMProfile } from '../lib/model-profiles';
+import { findLLMProfile, findVisionProfile } from '../lib/model-profiles';
 import type { LLMSettings } from '../lib/types';
 
 const base: LLMSettings = {
@@ -43,6 +43,15 @@ describe('reasoning_effort', () => {
     expect(p!.modelId).toBe('qwen/qwen4-35b-a3b');
     expect(p!.enableThinking).toBe(false);
     expect(p!.reasoningEffort).toBe('low');
+  });
+
+  test('the Qwen4 vision profile: low thinking, pictures up to 2048 on the long side', () => {
+    const v = findVisionProfile('qwen/qwen4-35b-a3b');
+    expect(v!.modelId).toBe('qwen/qwen4-35b-a3b');
+    expect(v!.reasoningEffort).toBe('low');
+    expect(v!.customImageSize).toBe(true);
+    expect(v!.maxImageDimension).toBe(2048);
+    expect(findVisionProfile('qwen/qwen3.8-27b')!.reasoningEffort).toBeUndefined();
   });
 
   test('Qwen 3.8 keeps its own profile and has no effort', () => {
