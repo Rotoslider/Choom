@@ -878,6 +878,19 @@ while the camera sees you, the server stops it.
 after an input switch (`display_fix` in telemetry): the primary monitor at the left, the others to its
 right, the Portrait at the far right. The Portrait is never made primary, and no output is listed twice.
 
+**Monitor layout.** GNOME remembers where the monitors go by port number plus monitor. After a boot
+the ports can be numbered anew, and after a monitor drops off for a few seconds and returns GNOME goes
+back to its default: every monitor in a row, the kitchen screen unrotated, the Portrait somewhere
+else. `tools/layout.py` reads each connected monitor's name from its EDID and lines them up left to
+right in the order of its `WANTED` list (left monitor as primary, right monitor, Portrait, kitchen
+screen turned left), whatever the ports are called that day. `launch.sh` runs it before it looks for
+the Portrait and leaves `layout.py --watch` running, which looks every 3 seconds and applies the
+layout again once a change has held for about 6 seconds (it stops after 3 fixes in 2 minutes that
+don't hold). The kiosk windows and the kitchen touch follow their screens by themselves. A monitor
+that is connected but dark is left out and the rest close up. `layout.py --check` only says what it
+would do; `HOLOGRAM_LAYOUT=0` skips both; `layout.log` records each fix. For another set of monitors,
+edit `WANTED` (EDID name prefix, or the monitor's own mode for one without a name).
+
 **Frozen glass.** GNOME with the NVIDIA driver now and then stops sending frames to the Portrait while
 the page runs on, usually when a new window opens (a browser starting). The page drops to XWayland's
 1 fps fallback and the glass holds one picture: an idle Choom just looks still, so it shows when the

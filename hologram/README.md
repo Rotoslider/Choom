@@ -120,6 +120,8 @@ The Choom app runs on another machine (here a Mac Studio). The hologram reaches 
    autostart entry at `tools/autostart.sh`, which waits for the Portrait ([Running](docs/reference.md#running)).
    While it runs, the server relaunches a page that stops reporting, keeps the tower's listener and
    camera running, and resets the screens when the glass freezes ([Recovery](docs/reference.md#running)).
+   Each launch also puts the monitors in their places by their own names, and keeps them there when
+   one drops off and returns ([Monitor layout](docs/reference.md#screens)).
 8. **Glass Studio.** Point `~/.config/choom-hologram/studio.json` at a workspace folder and open
    http://127.0.0.1:8767 ([studio/README.md](studio/README.md)). `launch.sh` starts the Studio if it
    isn't running.
