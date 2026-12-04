@@ -194,7 +194,11 @@ class Engine:
                 job["status"] = "running"
                 self.state = "busy" if self.state == "ready" else "loading"
                 began = time.time()
-                out = self.run({"prompt": req["prompt"], "resolution": f"{w}x{h}", "num_inference_steps": 6,
+                # One line: the model's front end takes each line of a prompt as a picture of its own and
+                # refuses more than one (Genesis's two diagrams, 2026-12-03: "parses this prompt into 3
+                # separate generation requests").
+                prompt = " ".join(str(req["prompt"]).split())
+                out = self.run({"prompt": prompt, "resolution": f"{w}x{h}", "num_inference_steps": 6,
                                 "guidance_scale": 1.0, "guidance_phases": 1, "sample_solver": "euler", "seed": seed,
                                 "image_mode": 1, "batch_size": 1, "video_prompt_type": "I" if refs else "",
                                 "image_refs": refs or None})
