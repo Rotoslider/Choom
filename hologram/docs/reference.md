@@ -80,7 +80,7 @@ relaunch, wrap each in the same lock, e.g. `flock /tmp/glass-relaunch.lock tools
 | `HOLOGRAM_EARS` | `1` | `0` leaves the tower's microphone off |
 | `HOLOGRAM_EYES` | `1` | `0` leaves the camera off |
 | `HOLOGRAM_STUDIO` | `1` | `0` doesn't start Glass Studio |
-| `HOLOGRAM_DISPLAY_WATCHDOG` | `1` | `0` stops the display watchdog |
+| `HOLOGRAM_LAYOUT` | `1` | `0` leaves the monitor layout alone (`tools/layout.py` is not run or left watching) |
 | `HOLOGRAM_CONFIG` | `~/.config/choom-hologram` | the configuration folder (below) |
 | `HOLOGRAM_URL` | `http://127.0.0.1:8765` | where `tower_ears.py` and `tower_eyes.py` find the server |
 | `HOLOGRAM_WELCOME_AFTER_S` | from the Camera tab (20 min) | minutes away before a welcome back, in seconds (for testing) |
@@ -874,10 +874,6 @@ The server does this itself, because GNOME never re-blanks screens that were wok
 It doesn't blank while an app holds the screens on (a video playing). If GNOME starts its fade to dark
 while the camera sees you, the server stops it.
 
-**Display watchdog.** It puts a monitor back in the layout if GNOME leaves it connected but off for 6 s
-after an input switch (`display_fix` in telemetry): the primary monitor at the left, the others to its
-right, the Portrait at the far right. The Portrait is never made primary, and no output is listed twice.
-
 **Monitor layout.** GNOME remembers where the monitors go by port number plus monitor. After a boot
 the ports can be numbered anew, and after a monitor drops off for a few seconds and returns GNOME goes
 back to its default: every monitor in a row, the kitchen screen unrotated, the Portrait somewhere
@@ -887,7 +883,10 @@ screen turned left), whatever the ports are called that day. `launch.sh` runs it
 the Portrait and leaves `layout.py --watch` running, which looks every 3 seconds and applies the
 layout again once a change has held for about 6 seconds (it stops after 3 fixes in 2 minutes that
 don't hold). The kiosk windows and the kitchen touch follow their screens by themselves. A monitor
-that is connected but dark is left out and the rest close up. `layout.py --check` only says what it
+that GNOME has left connected but dark for 6 seconds (it can settle the layout before a monitor is
+back from another input) is switched on again in its place; if it stays dark it is left out and the
+rest close up until the monitors next change. (An older watchdog in the server did this part until
+Dec 4 2026; it went by which monitor was flagged primary, which is wrong after a renumbered boot.) `layout.py --check` only says what it
 would do; `HOLOGRAM_LAYOUT=0` skips both; `layout.log` records each fix. For another set of monitors,
 edit `WANTED` (EDID name prefix, or the monitor's own mode for one without a name).
 
@@ -1043,7 +1042,7 @@ player's page settings are `"views": 32, "smoothing": false, "campfire": false`.
 | `tool`, `picture`, `glass`, `chime`, `tuning`, `button`, `error` | page, server | moments, requests, keys, errors |
 | `ears`, `eyes`, `gaze-seen` | server, page | the tower's listener and camera (never words or frames) |
 | `desk`, `welcome`, `rooms` | server | welcome back |
-| `screens`, `display_fix`, `weather`, `camera` | server | screens, monitor layout, weather changes, camera settings and snapshots |
+| `screens`, `weather`, `camera` | server | screens, weather changes, camera settings and snapshots (monitor layout fixes are in `layout.log`) |
 | `recovery`, `feed` | server | a page relaunch or a helper restarted or stopped (also in `recovery.log`); the Choom feed reconnecting |
 | `glass-deaf`, `feed-reopen`, `feed-heard` | server, page | a page that stopped hearing its feed: the voice handed to the browsers and back, the page reopening its feed and hearing again |
 

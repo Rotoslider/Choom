@@ -7,8 +7,10 @@ mix), and GNOME then falls back to its default: every monitor in a row, nothing 
 and the kitchen screen in the wrong place. This reads each connected monitor's own name from its EDID
 and lines them up left to right in the order of WANTED, whatever the ports are called today.
 
-A monitor that isn't connected, or is connected but dark (the right monitor while it shows another
-computer on its HDMI input), is left out and the rest close up, which is what GNOME does too.
+A monitor that isn't connected is left out and the rest close up, which is what GNOME does too. So is
+one that is connected but dark, except in --watch: there a monitor GNOME has left dark for 6 seconds
+(it can settle the layout before a monitor is back from another input) is switched on again in its
+place. If it stays dark all the same it is left out until the monitors next change.
 A monitor this doesn't know is put at the right end, as it is. Modes and refresh rates are not touched.
 
   layout.py           fix the layout if it is off; prints what it did; exit 0 = right now, 1 = couldn't
@@ -50,7 +52,8 @@ def edid_name(hexstr):
     return ""
 
 
-def read_outputs():
+def read_outputs(enable=()):
+    """The connected outputs that are on, plus any dark ones named in `enable`."""
     text = subprocess.run(["xrandr", "--prop"], capture_output=True, text=True, timeout=20).stdout
     outs, cur, in_edid = [], None, False
     for line in text.splitlines():
@@ -83,7 +86,7 @@ def read_outputs():
                 cur["mode"] = (int(m.group(1)), int(m.group(2)))
     for o in outs:
         o["name"] = edid_name(o["edid"])
-    return [o for o in outs if o["on"]]
+    return [o for o in outs if o["on"] or o["port"] in enable]
 
 
 def plan(outs):
@@ -114,45 +117,74 @@ def signature():
     return "\n".join(l.split(" (")[0] for l in text.splitlines() if " connected" in l)
 
 
+def dark_ports(sig):
+    """Connected outputs with no picture: a line of the signature that has no size and place."""
+    return {l.split()[0] for l in sig.splitlines() if not re.search(r"\d+x\d+\+\d+\+\d+", l)}
+
+
 def watch():
-    """Fix the layout each time the monitors change and have held still for two looks (about 6 s)."""
+    """Fix the layout each time the monitors change and have held still for two looks (about 6 s), and
+    switch a monitor GNOME left dark back on once it has been dark that long."""
     def say(msg):
         print(time.strftime("%F %T ") + msg, flush=True)
     say("watching the monitors")
     seen, pending, fixes = signature(), None, []
+    dark_since, gave_up = {}, set()
     while True:
         time.sleep(3)
         try:
-            now = signature()
-            if now == seen:
+            now, t = signature(), time.time()
+            dark = dark_ports(now)
+            for port in list(dark_since):
+                if port not in dark:
+                    del dark_since[port]
+            gave_up &= dark
+            for port in dark:
+                dark_since.setdefault(port, t)
+            due = {p for p in dark if p not in gave_up and t - dark_since[p] >= 6}
+            if now == seen and not due:
                 pending = None
                 continue
-            if now != pending:
+            if now != seen and now != pending:
                 pending = now
                 continue
+            if dark - gave_up - due:
+                continue  # a monitor has just gone dark: give GNOME its 6 s before moving anything
             seen, pending = now, None
-            fixes = [t for t in fixes if time.time() - t < 120]
+            fixes = [x for x in fixes if t - x < 120]
             if len(fixes) >= 3:
                 say("the monitors changed again, but 3 fixes in 2 minutes didn't hold; leaving it")
+                gave_up |= due
                 continue
             say("the monitors changed: " + now.replace("\n", " | "))
-            if main([]) == 0:
+            if due:
+                say("switching back on: " + ", ".join(sorted(due)))
+            if main([], enable=due) == 0:
                 time.sleep(3)
                 after = signature()
                 if after != now:
                     fixes.append(time.time())
+                still = due & dark_ports(after)
+                if still:
+                    say("still dark, left out: " + ", ".join(sorted(still)))
+                    gave_up |= still
+                    main([])  # close the others up without it
+                    time.sleep(3)
+                    after = signature()
                 seen = after
+            else:
+                gave_up |= due
         except Exception as e:  # xrandr not answering while the session restarts, etc.
             say(f"couldn't look: {e}")
             time.sleep(10)
 
 
-def main(argv=None):
+def main(argv=None, enable=()):
     argv = sys.argv[1:] if argv is None else argv
     if "--watch" in argv:
         return watch()
     check = "--check" in argv
-    outs = read_outputs()
+    outs = read_outputs(enable)
     if not outs:
         print("layout: xrandr shows no monitor that is on")
         return 1

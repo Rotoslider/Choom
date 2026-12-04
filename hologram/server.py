@@ -170,89 +170,6 @@ def read_buttons():
         time.sleep(2)
 
 
-# --- Display watchdog ------------------------------------------------------------------------
-def xrandr_outputs():
-    """Connected outputs: name -> {active, primary, preferred (w, h), portrait, kitchen}."""
-    text = subprocess.run(["xrandr", "--query"], capture_output=True, text=True, timeout=10).stdout
-    outputs, name = {}, None
-    for line in text.splitlines():
-        if not line.startswith(" "):
-            name = None
-            if " connected" in line:
-                name = line.split()[0]
-                outputs[name] = {"active": re.search(r"\d+x\d+\+\d+\+\d+", line) is not None,
-                                 "primary": " primary " in line, "preferred": None, "portrait": False, "kitchen": False}
-        elif name:
-            mode = re.match(r"\s+(\d+)x(\d+)\s+(.*)", line)
-            if mode:
-                w, h = int(mode.group(1)), int(mode.group(2))
-                if (w, h) == (1536, 2048):
-                    outputs[name]["portrait"] = True
-                if (w, h) in ((2560, 720), (720, 2560)):  # the bar screen on the tower's kitchen side
-                    outputs[name]["kitchen"] = True
-                if "+" in mode.group(3) and outputs[name]["preferred"] is None:
-                    outputs[name]["preferred"] = (w, h)
-    return outputs
-
-
-def standard_layout(outputs):
-    """The xrandr command for the standard layout: the primary monitor at the left, the other monitors to
-    its right, then the Portrait, and last the kitchen screen (the 2560 x 720 bar on the tower's back,
-    turned upright: Donny's layout from Nov 19 2026; sorted in with the others, it landed between his
-    ultrawides). The Portrait is never made primary (GNOME's top bar and
-    notifications would land on the glass), and no output is listed twice: with no primary flagged, or the
-    flag on the Portrait, the alphabetical first output (DP-3, the Portrait) became primary and was listed
-    twice."""
-    portrait = next((n for n, o in outputs.items() if o["portrait"]), None)
-    kitchen = next((n for n, o in outputs.items() if o.get("kitchen") and n != portrait), None)
-    others = sorted(n for n in outputs if n not in (portrait, kitchen))
-    primary = next((n for n in others if outputs[n]["primary"]), None) or (others[0] if others else None)
-    order = ([primary] if primary else []) + [n for n in others if n != primary] + ([portrait] if portrait else []) + (
-        [kitchen] if kitchen else [])
-    cmd, x = ["xrandr"], 0
-    for n in order:
-        w, h = (1536, 2048) if n == portrait else (2560, 720) if n == kitchen else (outputs[n]["preferred"] or (0, 0))
-        if w == 0:
-            continue
-        cmd += ["--output", n, "--mode", f"{w}x{h}", "--pos", f"{x}x0"] + (["--primary"] if n == primary else []) + (
-            ["--rotate", "left"] if n == kitchen else [])
-        x += h if n == kitchen else w
-    return cmd
-
-
-def display_watchdog():
-    """Re-enable a monitor GNOME left switched off. When a monitor comes back from another input
-    (the switch to the Mac), GNOME can settle the layout before the monitor is ready and leave it
-    connected but off. If that lasts 6 s, restore the standard layout: primary at the left, the
-    other monitors to its right, the Portrait at the far right. HOLOGRAM_DISPLAY_WATCHDOG=0 turns
-    this off."""
-    if os.environ.get("HOLOGRAM_DISPLAY_WATCHDOG", "1") == "0":
-        return
-    off_since, last_fix = {}, 0.0
-    while True:
-        time.sleep(2)
-        try:
-            outputs = xrandr_outputs()
-        except Exception:
-            continue
-        now = time.time()
-        for name, o in outputs.items():
-            if o["active"]:
-                off_since.pop(name, None)
-            else:
-                off_since.setdefault(name, now)
-        stuck = [n for n, t in off_since.items() if n in outputs and now - t >= 6]
-        if not stuck or now - last_fix < 30:
-            continue
-        cmd = standard_layout(outputs)
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-        last_fix = now
-        entry = {"kind": "display_fix", "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "stuck": stuck,
-                 "command": " ".join(cmd[1:]), "ok": result.returncode == 0, "error": result.stderr.strip()[:200]}
-        latest["display_fix"] = entry
-        write_log(entry)
-
-
 # --- Choom app feed -------------------------------------------------------------------------
 choom_feed = {"state": "starting", "url": CHOOM_URL}
 app_mute = {}  # the Choom app's mute as last heard: {"muted": bool}, replayed to a page that just started
@@ -2075,7 +1992,6 @@ if __name__ == "__main__":
     threading.Thread(target=read_buttons, daemon=True).start()
     threading.Thread(target=follow_choom, daemon=True).start()
     threading.Thread(target=voice_heartbeat, daemon=True).start()
-    threading.Thread(target=display_watchdog, daemon=True).start()
     threading.Thread(target=weather_watch, daemon=True).start()
     threading.Thread(target=presence_watch, daemon=True).start()
     threading.Thread(target=welcome_watch, daemon=True).start()
