@@ -688,6 +688,7 @@ function askIdeasButton() {
 function renderWishes() {
   const c = state.choom;
   renderMoveNames();
+  renderMoves();
   const done = c.wishesDone || [];
   if (!c.wishes?.length && !done.length) {
     const ask = askIdeasButton();
@@ -726,6 +727,53 @@ function renderWishes() {
       ...[...done].reverse().map((w) => el('div', { className: 'wish' },
         el('span', {}, el('b', {}, `“${w.what}”`), ` ${w.kind === 'wear' ? 'to wear' : 'a move'} · asked ${day(w.first || w.last)}, made ${day(w.made)}`)))) : null));
 }
+// Her moves by outfit: the same squares as Her changes of clothes, a row per move she can ask for and a
+// column per set of clothes. An empty square plans that pair (plangap, as her render list does).
+function renderMoves() {
+  const c = state.choom, raw = c.moveGrid || {}, box = $('#movesGrid');
+  if (!box) return;
+  // Two clip words with one name (stretch and stretches, kiss and blowkiss) are one move to her: one row,
+  // under the word with the most clips (the one an empty square is planned from).
+  const grid = {};
+  const count = (w) => Object.values(raw[w]).flat().length;
+  for (const w of Object.keys(raw).sort((a, b) => count(b) - count(a))) {
+    const name = c.moveNames?.[w]?.name || c.moveDefaults?.[w] || w;
+    const first = Object.keys(grid).find((k) => (c.moveNames?.[k]?.name || c.moveDefaults?.[k] || k) === name) || w;
+    grid[first] ||= {};
+    for (const [o, names] of Object.entries(raw[w])) grid[first][o] = [...(grid[first][o] || []), ...names];
+  }
+  const outfits = ['', ...new Set(lookOrder(c.looks).filter((l) => l.includes('@') && ['main', 'relaxed'].includes(l.split('@')[0]) && c.looks[l].picture).map((l) => l.split('@')[1]))];
+  const nameOfMove = (w) => c.moveNames?.[w]?.name || c.moveDefaults?.[w] || w;
+  const live = (names) => (names || []).filter((n) => changeState(n) !== 'dropped');
+  const words = Object.keys(grid).sort((a, b) => outfits.filter((o) => live(grid[b][o]).length).length - outfits.filter((o) => live(grid[a][o]).length).length || nameOfMove(a).localeCompare(nameOfMove(b)));
+  const pairs = words.length * outfits.length, made = words.reduce((n, w) => n + outfits.filter((o) => live(grid[w][o]).length).length, 0);
+  $('#movesCount').textContent = words.length ? `· ${words.length} moves, ${made} of ${pairs} pairs have a clip` : '· none yet';
+  if (!$('#movesMade').open) return box.replaceChildren();  // 80 moves by 19 outfits: drawn when opened
+  const plan = (word, outfit) => attempt(async () => {
+    const r = await api(`/api/choom/${state.cid}/plangap`, { move: word, outfit });
+    state.choom = r.choom;
+    const [name, message] = r.results[0] || [];
+    toast(name ? `${short(state.cid, name)} planned in ${r.look}${message !== 'ok' ? ` (check: ${message})` : ''}` : message || 'not planned', !name);
+    render();
+  });
+  const head = el('tr', {}, el('th', { className: 'corner' }, 'move ↓   clothes →'),
+    ...outfits.map((o) => el('th', { className: 'to', tip: o || 'her usual clothes' }, el('span', {}, o || 'usual'))), el('th', {}));
+  const rows = words.map((w) => el('tr', {}, el('th', { className: 'from', tip: `${w}${c.moveNames?.[w]?.about ? `: ${c.moveNames[w].about}` : ''}` }, nameOfMove(w)),
+    ...outfits.map((o) => {
+      const names = grid[w][o] || [], s = names.length ? bestChange(names) : 'none';
+      const tip = `${nameOfMove(w)} in ${o || 'her usual clothes'}\n${names.length
+        ? names.map((n) => `${short(c.id, n)}: ${CHANGE_STATES[changeState(n)]}`).join('\n')
+        : 'Not rendered in these clothes. Click to plan it from the clip she has'}`;
+      return el('td', {}, el('button', { type: 'button', className: `chg-cell s-${s}`, tip, ariaLabel: tip.replace(/\n/g, '. '),
+        onclick: names.length && s !== 'dropped' ? null : plan(w, o) }, live(names).length > 1 ? String(live(names).length) : ''));
+    }),
+    el('td', { className: 'count', tip: 'sets of clothes she can do it in' }, `${outfits.filter((o) => live(grid[w][o]).length).length}/${outfits.length}`)));
+  const legend = el('div', { className: 'chg-legend' }, ...['on', 'placed', 'kept', 'review', 'planned', 'dropped', 'none'].map((s) => el('span', {},
+    el('span', { className: `chg-cell s-${s}` }), s === 'none' ? 'not rendered in these clothes' : s === 'planned' ? 'planned or queued' : CHANGE_STATES[s])));
+  box.replaceChildren(legend, el('div', { className: 'chg-scroll' }, el('table', { className: 'changes-table' }, el('thead', {}, head), el('tbody', {}, ...rows))));
+}
+$('#movesMade').addEventListener('toggle', () => renderMoves());
+
 // What her moves are called (the Chooms' closet): each clip word with its name and a line about it.
 function renderMoveNames() {
   const c = state.choom, box = $('#moveNames');
@@ -743,7 +791,7 @@ function renderMoveNames() {
   const words = c.moveWords || [];
   const bare = words.filter((w) => !names[w]?.name && !c.moveDefaults?.[w]);
   box.replaceChildren(
-    bare.length ? el('p', { className: 'hint' }, `${bare.length} of ${c.name}'s moves still show as their clip word: ${bare.join(', ')}`) : null,
+    bare.length ? el('p', { className: 'hint' }, `No name yet, so she sees the clip word as it is: ${bare.join(', ')}`) : null,
     ...[...bare, ...words.filter((w) => !bare.includes(w))].map(row));
 }
 

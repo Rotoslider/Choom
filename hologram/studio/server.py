@@ -83,7 +83,7 @@ def details(proj):
     # What her moves are called on the glass (the Chooms' closet), beside the word each clip is named by.
     alive, worn = closet_mod.load(PORTRAITS, proj.id)
     words = sorted(closet_mod.moves(proj.id, alive, worn)) if alive.get("clips") else []
-    return {**proj.data, "stats": looks, "moveWords": words, "moveNames": move_names(),
+    return {**proj.data, "stats": looks, "moveWords": words, "moveNames": move_names(), "moveGrid": move_grid(proj),
             "moveDefaults": {w: closet_mod.MOVE_NAMES[w] for w in words if w in closet_mod.MOVE_NAMES}, "problems": build.problems(proj), "glass": glass, "inManifest": build.in_manifest(proj.id),
             "closet": closet, "wishes": wishes(proj.id), "wishesDone": wishes_done(proj.id), "readiness": proj.readiness([n for n in built if n not in retaken]),
             # Earlier takes of re-rolled clips still on disk: {clip: [[history index, file]]}.
@@ -142,6 +142,22 @@ def gap_clip(proj, word, outfit):
             target = next((l for l in proj.looks if outfit_of(l) == (outfit or None) and base_of(l) in ("main", "relaxed")), target)
         return new, target
     return None
+
+
+def move_grid(proj):
+    """{move word: {outfit ("" for her usual clothes): [clip names]}}: every move she can ask for
+    (tools/closet.py moves) by the clothes it has a clip in, whatever the clip's status. The Plan page's
+    Her moves by outfit: Donny renders a sister's move for the others and for more outfits one clip at
+    a time, and couldn't see which pairs were made (Dec 3, 2026)."""
+    grid = {}
+    for name, c in proj.clips.items():
+        look, moods = c.get("from", ""), c.get("moods") or []
+        if look != c.get("to") or base_of(look) not in ("main", "relaxed", "full") or moods in (["windy"], ["change"], ["go"]):
+            continue
+        word = closet_mod.move_word(proj.id, f"{name}.mp4")
+        if word and ("pose" in moods or base_of(look) == "full" or word in closet_mod.MOVE_WORDS):
+            grid.setdefault(word, {}).setdefault(outfit_of(look) or "", []).append(name)
+    return grid
 
 
 def settle_rendered(cid):

@@ -699,6 +699,11 @@ The glass answers from what's built:
   with one name (`lookup`, `lookingyou`) are one move to her. A place's name there is how going to it is
   said ("stand at your fence line"). When you write a clip of your own, name it for the act, not the
   garment: it may be rendered in other clothes later.
+- **Her moves by outfit** (Plan & render) is the whole picture: a row for each move, a column for her
+  usual clothes and each outfit, a filled square where a clip exists (on the glass, kept, to review,
+  planned). An empty square is a pair never rendered; click it and that move is planned in those
+  clothes from the clip she has. Rows are sorted by how many of her clothes have the move, so the ones
+  that suit any clothes and are nearly complete sit at the top, and one-outfit moves at the bottom.
 - **Her render list.** A move she asked for in clothes it isn't rendered in is noted with her wishes as
   "her render list", with how often she asked. **Plan it** plans that move in those clothes from the
   clip she has (her own moves, her sisters', or the library), and it leaves the list by itself once it
