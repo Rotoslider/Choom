@@ -346,6 +346,24 @@ def moves(cid, alive, closet):
     return out
 
 
+def quiet_moments(cid, alive, taken=()):
+    """{word: [clip sources]}: her quiet close-up moments, the small things the glass plays by itself
+    between her words (a push of her glasses, a touch of her hair, a daydream, a glance aside). They were
+    never in her closet, so she couldn't see them or ask for one: Genesis wished for a push of her
+    glasses she had in twelve outfits, and all four said nearly every move they had was for an audience
+    (Dec 3, 2026). `taken`: words that are moves of hers already."""
+    out = {}
+    for c in alive.get("clips", []):
+        look, moods = c.get("from", ""), c.get("moods") or []
+        if look != c.get("to") or look.split("@")[0] not in ("main", "relaxed") or "idle" not in moods or "pose" in moods:
+            continue
+        word = move_word(cid, c.get("source", ""))
+        # Not her main loop, nor the plain smile each outfit starts with.
+        if word and word not in taken and word not in ("base", "idle", "smile", "relaxedsmile") and not re.search(r"talk|listen", word):
+            out.setdefault(re.sub(r"^relaxed(?=[a-z])", "", word), []).append(c["source"])
+    return out
+
+
 def move_name(word, spots=None, table=None):
     """A move as something she does. `table`: closet.json's "moveNames" ({word: {name, about}}, kept in
     Glass Studio's moves.json), for the moves written by hand, whose clip names say little ("handyour")."""

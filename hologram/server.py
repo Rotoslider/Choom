@@ -880,6 +880,10 @@ def glass_answer(request, shown=None):
     there = {o: c for o, c in closet.place_clothes(alive, worn).items() if o not in outfits}  # worn only at a place
     at = lambda o: " or ".join(f"your {p}" for p in there[o]["places"])  # noqa: E731
     table = worn.get("moveNames") or {}  # Glass Studio's names for moves written by hand
+    # Her quiet close-up moments: the glass plays them by itself, and she can ask for one by name too.
+    quiet = {w: srcs for w, srcs in closet.quiet_moments(cid, alive, taken=set(moves)).items()
+             if w not in outfits and w not in closet.WHEN and not w.startswith("day") and w != "relaxed"}  # an outfit's first clip
+    quiet_names = sorted({closet.move_name(w, None, table) for w in quiet})
     named = closet.by_name(moves, spots, table)
     names = sorted(named)
     label = closet.labels(outfits, worn.get("usual", ""))
@@ -893,10 +897,11 @@ def glass_answer(request, shown=None):
 
     if op == "closet" and what:
         # One move, looked at closely: what it is, and the clothes it has been rendered in.
-        found = closet.match_move(what, moves, spots, table)
+        found = closet.match_move(what, {**quiet, **moves}, spots, table)
         if not found:
             return {"ok": True, "message": f"There's no move like \"{what}\" on the glass yet. glass_wish asks Donny for it.", "moves": names}
         name = closet.move_name(found[0][0], spots, table)
+        named = {**closet.by_name(quiet, None, table), **named}
         has = rendered(named[name]["sources"])
         return {"ok": True, "move": name, **({"about": named[name]["about"]} if named[name]["about"] else {}),
                 "rendered_in": [your(o) for o in has], "not_rendered_yet_in": [your(o) for o in everything if o not in has],
@@ -922,6 +927,9 @@ def glass_answer(request, shown=None):
             else:  # the few it has, by name, when they fit on the line
                 groups["rendered in a few of your clothes so far"].append(
                     line + (f" (in {', '.join(your(o) for o in has)})" if len(has) <= 2 else f" ({len(has)} of {total})"))
+        if quiet_names:
+            groups["quiet moments (small close-up ones the glass already plays by itself between your words, in most of "
+                   "your clothes; you can ask for one by name too)"] = quiet_names
         return {"ok": True, "moves": {k: v for k, v in groups.items() if v},
                 "clothes": [f"your usual clothes{': ' + worn['usual'] if worn.get('usual') else ''}"] +
                            [closet.as_you(o["wearing"] or ", ".join(o["tags"])) + (" (worn only when you choose it)" if name.startswith("chosen") else "")
@@ -959,12 +967,13 @@ def glass_answer(request, shown=None):
                     "message": f"There's no seat for you by a campfire on the glass yet. \"{what}\" is on Donny's "
                                f"wish list in Glass Studio now.{left_off}", "moves": names}
     if op == "move":
-        found = closet.match_move(what, moves, spots, table)
+        found = closet.match_move(what, {**quiet, **moves}, spots, table)
         if not found:
             closet.add_wish(PORTRAITS, cid, "move", what)
             return {"ok": True, "done": False,
                     "message": f"There's no \"{what}\" on the glass yet. It's on Donny's wish list in Glass Studio now.{left_off}",
                     "moves": names}
+        found = [f for f in found if f[0] in moves] or found  # a tie between a move and a quiet moment: the move
         word, phrase = found[0][0], closet.move_name(found[0][0], spots, table)
         sources = sorted({s for _, srcs in found for s in srcs})
         if word in spots:

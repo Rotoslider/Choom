@@ -699,6 +699,10 @@ The glass answers from what's built:
   with one name (`lookup`, `lookingyou`) are one move to her. A place's name there is how going to it is
   said ("stand at your fence line"). When you write a clip of your own, name it for the act, not the
   garment: it may be rendered in other clothes later.
+- **Her quiet moments are in her closet too.** The small close-up clips the glass plays by itself
+  between her words (a push of her glasses, a touch of her hair, a look to the horizon) were never
+  listed, so she couldn't see them or ask for one. `glass_closet` lists them as "quiet moments", and
+  `glass_move` plays one by name, in the clothes it's rendered in like any move.
 - **Her moves by outfit** (Plan & render) is the whole picture: a row for each move, a column for her
   usual clothes and each outfit, a filled square where a clip exists (on the glass, kept, to review,
   planned). An empty square is a pair never rendered; click it and that move is planned in those
