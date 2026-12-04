@@ -25,7 +25,7 @@ import plan
 import prompts
 import render
 from config import CFG, CLIPS, PICTURES, PORTRAITS, SHEETS, WORKSPACE, ensure_workspace
-from project import STATUSES, LookHasDropped, Project, base_of, editing, next_seeds, outfit_of
+from project import STATUSES, LookHasDropped, Project, base_of, editing, move_names, next_seeds, outfit_of, roles, set_move_name
 from project import closet as closet_mod  # tools/closet.py (wearing: what she wears in a look)
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -79,7 +79,12 @@ def details(proj):
     glass = {"added": [n for n in proj.sequence if n not in built], "removed": [n for n in built if n not in proj.sequence],
              "retaken": retaken}
     closet = {look: proj.closet_words(look) for look in proj.looks if "@" in look}
-    return {**proj.data, "stats": looks, "problems": build.problems(proj), "glass": glass, "inManifest": build.in_manifest(proj.id),
+    settle_rendered(proj.id)
+    # What her moves are called on the glass (the Chooms' closet), beside the word each clip is named by.
+    alive, worn = closet_mod.load(PORTRAITS, proj.id)
+    words = sorted(closet_mod.moves(proj.id, alive, worn)) if alive.get("clips") else []
+    return {**proj.data, "stats": looks, "moveWords": words, "moveNames": move_names(),
+            "moveDefaults": {w: closet_mod.MOVE_NAMES[w] for w in words if w in closet_mod.MOVE_NAMES}, "problems": build.problems(proj), "glass": glass, "inManifest": build.in_manifest(proj.id),
             "closet": closet, "wishes": wishes(proj.id), "wishesDone": wishes_done(proj.id), "readiness": proj.readiness([n for n in built if n not in retaken]),
             # Earlier takes of re-rolled clips still on disk: {clip: [[history index, file]]}.
             "takes": {n: t for n, c in proj.clips.items() if c.get("history") and (t := proj.takes(n))},
@@ -114,6 +119,45 @@ def wishes(cid):
         return json.loads((PORTRAITS / cid / "wishes.json").read_text())
     except (OSError, ValueError):
         return []
+
+
+def gap_clip(proj, word, outfit):
+    """The clip that would give her a move she has in other clothes in this outfit too ("" for her usual
+    clothes): (clip name, look), from the name of a clip of that move she has, or None. Her render list
+    (a wish with "render") is made of these: she asked for a move in clothes it wasn't rendered in."""
+    for name, c in sorted(proj.clips.items(), key=lambda kv: (outfit_of(kv[1].get("from", "")) is not None, kv[0])):
+        look = c.get("from", "")
+        if c.get("status") != "kept" or look != c.get("to") or base_of(look) not in closet_mod.FRAMES:
+            continue
+        if closet_mod.move_word(proj.id, f"{name}.mp4") != word:
+            continue
+        part, theirs = name.removeprefix(f"{proj.id}_"), outfit_of(look)
+        if theirs:
+            if not part.startswith(f"{theirs}-"):
+                continue
+            part = part[len(theirs) + 1:]
+        new = f"{proj.id}_{outfit}-{part}" if outfit else f"{proj.id}_{part}"
+        target = f"{base_of(look)}@{outfit}" if outfit else base_of(look)
+        if base_of(look) != "full" and target not in proj.looks:  # Aloy's outfits are in her relaxed pose
+            target = next((l for l in proj.looks if outfit_of(l) == (outfit or None) and base_of(l) in ("main", "relaxed")), target)
+        return new, target
+    return None
+
+
+def settle_rendered(cid):
+    """Her render-list wishes that came true: the move is on the glass in those clothes now. They go to
+    her list of wishes that came true by themselves, so the list stays what is still to render."""
+    alive, worn = closet_mod.load(PORTRAITS, cid)
+    listed = wishes(cid)
+    if not any(w.get("render") for w in listed) or not alive.get("clips"):
+        return
+    moves = closet_mod.moves(cid, alive, worn)
+    made = [w for w in listed if w.get("render") and
+            w["render"].get("outfit") in closet_mod.move_outfits(alive, moves.get(w["render"].get("move"), []))]
+    if made:
+        write_json(PORTRAITS / cid / "wishes.json", [w for w in wishes(cid) if w not in made])
+        write_json(PORTRAITS / cid / "wishes_done.json",
+                   wishes_done(cid) + [{**w, "made": time.strftime("%Y-%m-%dT%H:%M:%S")} for w in made])
 
 
 def wishes_done(cid):
@@ -478,6 +522,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def choom_action(self, cid, action, data):
         names = data.get("names", [])
+        rename = None
         with editing(cid) as proj:
             unknown = [n for n in names if n not in proj.clips]
             if unknown:
@@ -728,6 +773,31 @@ class Handler(BaseHTTPRequestHandler):
                 if data.get("made") and gone:
                     write_json(PORTRAITS / cid / "wishes_done.json",
                                wishes_done(cid) + [{**gone[0], "made": time.strftime("%Y-%m-%dT%H:%M:%S")}])
+            elif action == "movename":
+                # What a move is called when a Choom reads her closet, and what it is in a line (one
+                # table for all four: studio/moves.json). Saved after this project is: it writes closets.
+                word = re.sub(r"[^a-z0-9]", "", str(data.get("word", "")).lower())
+                if not word:
+                    return self.fail("which move?")
+                rename = (word, str(data.get("name", "")), str(data.get("about", "")))
+            elif action == "plangap":
+                # From her render list: a move she asked for in clothes it wasn't rendered in, planned
+                # there with the wording of the clip she has (her own moves, her sisters', the library).
+                gap = gap_clip(proj, str(data.get("move", "")), str(data.get("outfit", "")))
+                if not gap:
+                    return self.fail("she has no kept clip of that move to make it from")
+                new, look = gap
+                if look not in proj.looks or not proj.looks[look].get("picture"):
+                    return self.fail(f"it needs the {look} look first (New look: her full body in those clothes)")
+                if new in proj.clips and proj.clips[new]["status"] != "dropped":
+                    return self.fail(f"{new} is {proj.clips[new]['status']} already")
+                option = next((o for o in plan.options(proj, look) if o["name"] == new), None)
+                if not option:
+                    return self.fail(f"Plan & render has no {new} for {look}: write it there as your own clip")
+                item = dict(option) if option["pack"] in plan.MADE_PACKS else \
+                    {(a["pack"], a["key"]): a for a in plan.look_actions(proj.looks[look])}[(option["pack"], option["key"])]
+                results = plan.add(proj, look, [item])
+                return self.send_json({"results": results, "look": look, "choom": details(proj)})
             elif action == "home":
                 # Her home pose: the one she falls asleep from, wakes into and changes clothes in (Aloy's
                 # is relaxed, hand down). Clips planned from now on take it; built ones at the next build.
@@ -753,6 +823,8 @@ class Handler(BaseHTTPRequestHandler):
                 proj.write_prefs()
             else:
                 return self.fail("unknown action", 404)
+        if rename:
+            set_move_name(*rename)
         return self.send_json({"choom": details(Project.load(cid))})
 
     def new_choom(self, data):

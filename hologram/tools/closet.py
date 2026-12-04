@@ -214,6 +214,51 @@ def default_tags(look_id, subject, main_subject=""):
 
 
 
+# Her clothes in a few words, for a list: "your light denim overalls". (The kitchen screen's too.)
+GARMENT_WORDS = r"shirt|t-shirt|tee|top|blouse|sweater|cardigan|jacket|coat|dress|gown|slip|nightgown|nightie|teddy|pajamas|" \
+                r"overalls|outfit|set|blanket|wrap|hoodie|fleece|tank top|camisole|sundress|apron|henley|trousers|jeans"
+
+
+def short_wear(text, usual=""):
+    """Her clothes in a few words, from the closet's description: "glowing orange ring headphones and a light
+    denim jacket over a mint t-shirt" -> "light denim jacket"; "a long, soft ivory cotton nightgown with long
+    sleeves" -> "long soft ivory cotton nightgown". Accessories go (headphones, a necklace), so do what's
+    under or with it, and at most six words are kept from the end, where the garment's name is."""
+    text = str(text or "").strip()
+    if text.lower().startswith("your usual clothes"):
+        return short_wear(usual)
+    if "wireframe" in text:
+        return "glowing wireframe dress"
+    text = re.sub(r"^.*?\b(?:headphones|glasses|necklace|earrings|pendant)\s+and\s+", "", text)  # her headphones first
+    parts = [p for p in re.split(r"\s+and\s+(?=(?:a|an|the)\s)|,\s+(?=(?:a|an)\s)", text) if p.strip()]
+    main = [p for p in parts if not re.search(r"headphones|glasses|necklace|earrings|pendant|bracelet|sandals|boots|hat\b",
+                                              re.split(r" with | over ", p)[0], re.I)] or parts
+    piece = re.split(r" with | over | under | that | which |;|\. ", main[0] if main else "", maxsplit=1)[0]
+    cut = re.search(rf"\b({GARMENT_WORDS}),", piece)  # "work shirt, open at the collar": the garment ends at its comma
+    if cut:
+        piece = piece[:cut.end() - 1]
+    first = re.search(rf"\b({GARMENT_WORDS})\b", piece)  # a long tail after it ("blanket in deep red, rust and ... wrapped
+    if first and len(piece[first.end():].split()) > 4:  # around her shoulders") goes; a short one stays
+        piece = piece[:first.end()]
+    found = re.sub(r"^(a|an|the|her)\s+", "", piece.replace(",", " ").strip(), flags=re.I).split()[-6:]
+    while found and found[0].lower() in ("and", "or"):
+        found = found[1:]
+    return " ".join(found)
+
+
+def labels(available, usual=""):
+    """{outfit: a few words for it} for a list of her clothes ("light denim overalls"), each one's own:
+    two that come out the same (her long and her short pajamas) get when she wears them."""
+    out = {o: (v.get("name") or short_wear(v.get("wearing") or " ".join(v.get("tags", [])), usual) or o) for o, v in available.items()}
+    for o, label in list(out.items()):
+        if sum(1 for other in out.values() if other == label) > 1:
+            when = [w for w in name_words(o) if w in WHEN or w in ("warm", "cold")] or [o]
+            extra = {"nightcold": "for cold nights", "nightwarm": "for warm nights"}.get(o) or f"for {' '.join(when)}"
+            out[o] = f"{label} {extra}"
+    return out
+
+
+
 # ---- What's on the glass ---------------------------------------------------------------------
 def load(portraits, cid):
     """(alive.json, closet.json) for a Choom; either may be {}."""
@@ -222,7 +267,9 @@ def load(portraits, cid):
             return json.loads((Path(portraits) / cid / name).read_text())
         except (OSError, ValueError):
             return {}
-    return read("alive.json"), read("closet.json")
+    worn = read("closet.json")
+    names = read("moves.json")  # Glass Studio's names for her moves, kept out of the public repo
+    return read("alive.json"), ({**worn, "moveNames": names} if names else worn)
 
 
 # The looks every Choom may have (clip_roles.POSES); clothes in any other look are worn only at that place.
@@ -235,7 +282,8 @@ def outfits(alive, closet):
     names = sorted({c["from"].split("@")[1] for c in alive.get("clips", [])
                     if "@" in c.get("from", "") and c["from"].split("@")[0] in FRAMES and "talk" in c.get("moods", [])})
     looks = closet.get("looks", {})
-    return {o: {"tags": looks.get(o, {}).get("tags") or name_words(o), "wearing": looks.get(o, {}).get("wearing", "")}
+    return {o: {"tags": looks.get(o, {}).get("tags") or name_words(o), "wearing": looks.get(o, {}).get("wearing", ""),
+                **({"name": looks[o]["name"]} if looks.get(o, {}).get("name") else {})}
             for o in names}
 
 
@@ -298,10 +346,38 @@ def moves(cid, alive, closet):
     return out
 
 
-def move_name(word, spots=None):
-    if spots and word in spots:
-        return f"go to your {word}"
-    return MOVE_NAMES.get(word, word)
+def move_name(word, spots=None, table=None):
+    """A move as something she does. `table`: closet.json's "moveNames" ({word: {name, about}}, kept in
+    Glass Studio's moves.json), for the moves written by hand, whose clip names say little ("handyour")."""
+    named = ((table or {}).get(word) or {}).get("name")
+    if spots and word in spots:  # a place: the Studio's name for going there ("stand at your fence line")
+        return named or f"go to your {word}"
+    return named or MOVE_NAMES.get(word, word)
+
+
+def move_about(word, table=None):
+    """What a move is, in a line, if the Studio's table says (closet.json "moveNames")."""
+    return ((table or {}).get(word) or {}).get("about") or ""
+
+
+def move_outfits(alive, sources):
+    """The clothes a move's clips were rendered in: outfit names, "" for her usual clothes. Every clip is
+    its own video made in one set of clothes, so a move exists only where it was rendered."""
+    look_of = {c.get("source"): c.get("from", "") for c in alive.get("clips", [])}
+    return {look_of[s].split("@", 1)[1] if "@" in look_of[s] else "" for s in sources
+            if s in look_of and look_of[s].split("@")[0] in FRAMES}
+
+
+def by_name(moves, spots=None, table=None):
+    """Her moves under the names she sees: {name: {"words": [clip words], "sources": [...], "about"}}.
+    Two clip words with one name (kiss and blowkiss, lookup and lookingyou) are one move to her."""
+    out = {}
+    for word, sources in moves.items():
+        entry = out.setdefault(move_name(word, spots, table), {"words": [], "sources": [], "about": ""})
+        entry["words"].append(word)
+        entry["sources"] += sources
+        entry["about"] = entry["about"] or move_about(word, table)
+    return out
 
 
 def as_you(text):
@@ -323,13 +399,22 @@ def wants_circle(request):
     return together and any("fire" in w for w in asked)
 
 
-def match_move(request, available, spots=None):
+def match_move(request, available, spots=None, table=None):
     """The moves a request asks for: [(word, sources)], best first (ties all kept), or []. spots: her
-    places, found by the words of their description too ("sit by the fire" finds her campfire)."""
+    places, found by the words of their description too ("sit by the fire" finds her campfire). table:
+    the Studio's names for moves ("the glove line" finds gloveline). A move asked for by its whole name,
+    or by its clip word, is that move and no other: "the late smile" isn't every move with a smile."""
+    said = re.sub(r"[^a-z ]", "", (request or "").lower()).strip()
+    squeezed = said.replace(" ", "")
+    for word, sources in available.items():
+        name = re.sub(r"[^a-z ]", "", move_name(word, spots, table).lower())
+        if said and (said in (word, name) or squeezed == word or name in said and len(name.split()) > 1):
+            same = [(w, srcs) for w, srcs in available.items() if move_name(w, spots, table) == move_name(word, spots, table)]
+            return same
     asked = set(words(request))
     scored = []
     for word, sources in available.items():
-        keys = {word} | MOVE_KEYWORDS.get(word, set()) | set(words(move_name(word)))
+        keys = {word} | MOVE_KEYWORDS.get(word, set()) | set(words(move_name(word, spots, table)))
         if spots and word in spots:
             told = {w for w in words(spots[word]) if len(w) > 3 and w not in PLACE_FILLER}
             keys |= told | {"sit" for w in told if w.startswith("sit")} | {"fire" for w in told | {word} if "fire" in w}
@@ -422,7 +507,7 @@ def read_wishes(f):
     return []
 
 
-def add_wish(portraits, cid, kind, what):
+def add_wish(portraits, cid, kind, what, **extra):
     """Note something she asked for and hasn't got, for the Studio's Plan page. Written whole (a temp file
     swapped in), so nobody reading it sees half a file."""
     f = Path(portraits) / cid / "wishes.json"
@@ -433,7 +518,7 @@ def add_wish(portraits, cid, kind, what):
         same["last"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     else:
         wishes.append({"kind": kind, "what": what, "times": 1, "first": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                       "last": time.strftime("%Y-%m-%dT%H:%M:%S")})
+                       "last": time.strftime("%Y-%m-%dT%H:%M:%S"), **extra})
     tmp = f.with_name(f".{f.name}.{os.getpid()}.part")
     tmp.write_text(json.dumps(wishes, indent=1))
     tmp.replace(f)

@@ -415,3 +415,9 @@ select.model-choice {
 }
 select.model-choice:hover { color: var(--fg); }
 .tag.model { color: var(--tint); border-color: color-mix(in srgb, var(--tint) 50%, transparent); }
+
+/* What her moves are called: clip word, name, a line about it */
+.movename { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 3px 0; border-top: 1px solid var(--line); }
+.movename code { flex: 0 0 120px; color: var(--muted); }
+.movename input { flex: 1 1 200px; min-width: 0; }
+.movename input.wide { flex: 3 1 320px; }

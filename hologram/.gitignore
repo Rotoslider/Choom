@@ -46,3 +46,6 @@ props/*.mp4
 props/*.part
 # Restart the glass (Glass Studio) hurrying a reload that waits for a quiet moment (tools/relaunch_when_quiet.sh)
 .relaunch-now
+# What each move is called and what it is, for the Chooms (Glass Studio writes it from its workspace)
+portraits/*/moves.json
+portraits/*/*.moves-part

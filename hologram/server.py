@@ -879,17 +879,61 @@ def glass_answer(request, shown=None):
     moves, outfits, spots = closet.moves(cid, alive, worn), closet.outfits(alive, worn), closet.places(alive, worn)
     there = {o: c for o, c in closet.place_clothes(alive, worn).items() if o not in outfits}  # worn only at a place
     at = lambda o: " or ".join(f"your {p}" for p in there[o]["places"])  # noqa: E731
-    names = sorted({closet.move_name(w, spots) for w in moves})
+    table = worn.get("moveNames") or {}  # Glass Studio's names for moves written by hand
+    named = closet.by_name(moves, spots, table)
+    names = sorted(named)
+    label = closet.labels(outfits, worn.get("usual", ""))
+    your = lambda o: f"your {label[o]}" if o else "your usual clothes"  # noqa: E731
+    everything = [""] + list(outfits)  # her usual clothes and every outfit: where a move could be rendered
+
+    def rendered(sources):
+        """A move's clothes, hers to wear, usual first."""
+        has = closet.move_outfits(alive, sources)
+        return [o for o in everything if o in has]
+
+    if op == "closet" and what:
+        # One move, looked at closely: what it is, and the clothes it has been rendered in.
+        found = closet.match_move(what, moves, spots, table)
+        if not found:
+            return {"ok": True, "message": f"There's no move like \"{what}\" on the glass yet. glass_wish asks Donny for it.", "moves": names}
+        name = closet.move_name(found[0][0], spots, table)
+        has = rendered(named[name]["sources"])
+        return {"ok": True, "move": name, **({"about": named[name]["about"]} if named[name]["about"] else {}),
+                "rendered_in": [your(o) for o in has], "not_rendered_yet_in": [your(o) for o in everything if o not in has],
+                "note": "Every move is its own video, rendered once for each set of clothes. It plays in the clothes it has "
+                        "been rendered in; the rest aren't forbidden, just not made yet. This only looks; nothing has changed."}
     if op == "closet":
-        # What she has, never what she's wearing at the moment.
-        return {"ok": True, "moves": names,
+        # What she has, never what she's wearing at the moment. Each move with what it is (the Studio's
+        # line for it) and how far it has been rendered across her clothes: a clip is one video in one
+        # set of clothes, so a move plays only where it was made. The four of them read a list of bare
+        # clip words on Dec 3, 2026, took "weightshift" for standing quietly and "only in ..." for a rule.
+        groups = {"rendered in all your clothes": [], "rendered in most of your clothes": [], "rendered in a few of your clothes so far": []}
+        total = len(everything)
+        for name in names:
+            if named[name]["words"][0] in spots:
+                groups.setdefault("your places", []).append(name)
+                continue
+            has = rendered(named[name]["sources"])
+            line = name + (f": {named[name]['about']}" if named[name]["about"] else "")
+            if len(has) == total:
+                groups["rendered in all your clothes"].append(line)
+            elif len(has) >= 0.6 * total:
+                groups["rendered in most of your clothes"].append(f"{line} ({len(has)} of {total})")
+            else:  # the few it has, by name, when they fit on the line
+                groups["rendered in a few of your clothes so far"].append(
+                    line + (f" (in {', '.join(your(o) for o in has)})" if len(has) <= 2 else f" ({len(has)} of {total})"))
+        return {"ok": True, "moves": {k: v for k, v in groups.items() if v},
                 "clothes": [f"your usual clothes{': ' + worn['usual'] if worn.get('usual') else ''}"] +
                            [closet.as_you(o["wearing"] or ", ".join(o["tags"])) + (" (worn only when you choose it)" if name.startswith("chosen") else "")
                             for name, o in outfits.items()] +
                            [closet.as_you(o["wearing"] or ", ".join(o["tags"])) + f" (worn only at {at(name)}: you change into it there)"
                             for name, o in there.items()],
                 "note": "This only lists your closet; nothing has changed. To change clothes, use glass_wear. "
-                        "Ask for something you don't have and it goes on Donny's wish list for Glass Studio."}
+                        "Every move is its own video, rendered once for each set of clothes (minutes of computer time "
+                        "apiece), so a move plays only in the clothes it has been rendered in so far. That isn't a rule "
+                        "about what you may do in which clothes: the others just aren't made yet. glass_closet with "
+                        "`about` set to a move says exactly which clothes have it. Ask for a move in clothes that don't, "
+                        "and it goes on Donny's render list. Something you don't have at all: glass_wish."}
     if not what:
         return {"ok": False, "error": "Say what: a move (\"a twirl\") or clothes (\"my red dress\")."}
     if op == "wish":  # something new she'd like, asked for as a wish: nothing changes on the glass
@@ -915,13 +959,13 @@ def glass_answer(request, shown=None):
                     "message": f"There's no seat for you by a campfire on the glass yet. \"{what}\" is on Donny's "
                                f"wish list in Glass Studio now.{left_off}", "moves": names}
     if op == "move":
-        found = closet.match_move(what, moves, spots)
+        found = closet.match_move(what, moves, spots, table)
         if not found:
             closet.add_wish(PORTRAITS, cid, "move", what)
             return {"ok": True, "done": False,
                     "message": f"There's no \"{what}\" on the glass yet. It's on Donny's wish list in Glass Studio now.{left_off}",
                     "moves": names}
-        word, phrase = found[0][0], closet.move_name(found[0][0], spots)
+        word, phrase = found[0][0], closet.move_name(found[0][0], spots, table)
         sources = sorted({s for _, srcs in found for s in srcs})
         if word in spots:
             # One of her places: the page takes her there and she stays a while (living.js PLACE_STAY_MS).
@@ -929,25 +973,40 @@ def glass_answer(request, shown=None):
             return {"ok": True, "done": True,
                     "message": f"On the glass you go to your {word} at your next quiet moment: "
                                f"{closet.as_you(spots[word])}. You stay about ten minutes, then get up and come back."}
-        look_of = {c.get("source"): c.get("from", "") for c in alive.get("clips", [])}
-        # A move in her usual clothes (or her usual full body) can play whatever she has on; one made only
-        # in an outfit plays only while she wears it (the page picks moves from what she has on). Say which,
-        # never what she's wearing now.
-        anywhere = [s for s in sources if "@" not in look_of.get(s, "")]
-        in_outfits = sorted({look_of[s].split("@", 1)[1] for s in sources if "@" in look_of.get(s, "")})
-        wearable = [o for o in in_outfits if o in outfits]
-        if not anywhere and not wearable:
+        # Every clip is one video in one set of clothes, and the page plays a move only in the clothes she
+        # has on (living.js moveWanted): it never cuts her into another outfit for it. So the answer goes by
+        # what she has on, or just chose: it plays, or it hasn't been rendered in those clothes yet, which
+        # is said in those words and goes on Donny's render list. It used to say "you weightshift only in
+        # <a list of outfits>" with done: true, and "you pockets next time" for a move she had only in her
+        # usual clothes while in an outfit, which then never played. Eve, Aloy and Genesis took the first
+        # for a rule about what they may do in which clothes (Dec 3, 2026). What she has on is never named.
+        has = rendered(sources)
+        if not has:
             closet.add_wish(PORTRAITS, cid, "move", what)
             return {"ok": True, "done": False,
                     "message": f"You have a move like that only in clothes you can't wear on the glass yet. \"{what}\" is on Donny's wish list in Glass Studio now.{left_off}",
                     "moves": names}
+        about = closet.move_about(word, table)
+        what_it_is = f" ({about})" if about else ""
+        now = wearing_now(choom)
         show({"type": "glass", "choom": cid, "move": sources, "name": word})
-        if anywhere:
-            return {"ok": True, "done": True, "message": f"On the glass you {phrase} next time you're on the glass and quiet."}
-        clothes = " or ".join(outfits[o]["wearing"] or o for o in wearable)
-        return {"ok": True, "done": True,
-                "message": f"On the glass you {phrase} only in {clothes}: next time you're on the glass and quiet in it. "
-                           f"glass_wear can put it on first."}
+        if now is not None and now in has:
+            return {"ok": True, "done": True, "message": f"On the glass you {phrase}{what_it_is} at your next quiet moment."}
+        where = ", ".join(your(o) for o in has)
+        if now is None:  # the glass doesn't know what she has on (just started, or she's at one of her places)
+            return {"ok": True, "done": True,
+                    "message": f"On the glass you {phrase}{what_it_is} at your next quiet moment, if you're in clothes it has been "
+                               f"rendered in. So far that's: {where}. Every move is its own video, made once for each set of "
+                               f"clothes; in the others it isn't made yet."}
+        if now in outfits or now == "":
+            closet.add_wish(PORTRAITS, cid, "move", f"{phrase}, rendered for {your(now)}",
+                            render={"move": word, "outfit": now})
+        return {"ok": True, "done": False,
+                "message": f"\"{phrase}\"{what_it_is} hasn't been rendered in the clothes you have on yet, so it won't play right "
+                           f"now. That isn't a rule: every move is its own video, made once for each set of clothes, and "
+                           f"this one exists so far in: {where}. I've put it on Donny's render list for the clothes you have "
+                           f"on. Until then, glass_wear one of those and ask again, or pick another move.",
+                "rendered_in": [your(o) for o in has]}
     if op == "wear":
         t = (latest.get("weather") or {}).get("temperature")
         match = closet.match_outfit(what, {**outfits, **there}, warm=t >= 70 if isinstance(t, (int, float)) else None,
@@ -974,11 +1033,34 @@ def glass_answer(request, shown=None):
                                 f"On the glass you change into {closet.as_you(outfit['wearing'] or name)} the next time you're at {where}") +
                                ", and change back before you leave."}
         show({"type": "glass", "choom": cid, "wear": None if name == "usual" else name})
+        glass_chosen[cid] = ("" if name == "usual" else name, time.time())
         if name == "usual":
             return {"ok": True, "done": True, "message": "On the glass you change back into your usual clothes at your next quiet moment."}
         return {"ok": True, "done": True,
                 "message": f"On the glass you change into {closet.as_you(outfit['wearing'] or name)} at your next quiet moment, and keep it on until bedtime unless you change again."}
     return {"ok": False, "error": f"unknown op {op}"}
+
+
+glass_chosen = {}  # {choom id: (outfit, when)}: clothes she just chose, before the page shows her in them
+CHOSEN_FRESH_S = 15 * 60
+
+
+def wearing_now(choom):
+    """The outfit she has on ("" for her usual clothes), or None if the glass can't say: what she chose in
+    the last few minutes (the change waits for her next quiet moment), else what the page last showed
+    her in. At one of her places it's None: her moves there are the place's."""
+    cid = choom.lower()
+    chose = glass_chosen.get(cid)
+    if chose and time.time() - chose[1] < CHOSEN_FRESH_S:
+        return chose[0]
+    seen = next((v for k, v in (latest.get("wearing") or {}).items() if k.lower() == cid), None)
+    if not isinstance(seen, dict):
+        return None
+    if seen.get("chosen"):
+        return seen["chosen"]
+    pose = seen.get("pose") or ""
+    base, _, outfit = pose.partition("@")
+    return outfit if base in closet.FRAMES else None
 
 
 def studio_main_subject(cid):
@@ -1607,35 +1689,9 @@ def girl_look(project, pose, chosen):
     return usual, False
 
 
-GARMENTS = r"shirt|t-shirt|tee|top|blouse|sweater|cardigan|jacket|coat|dress|gown|slip|nightgown|nightie|teddy|pajamas|" \
-           r"overalls|outfit|set|blanket|wrap|hoodie|fleece|tank top|camisole"
-
-
 def garment(text, usual=""):
-    """Her clothes in a few words, from the closet's description: "glowing orange ring headphones and a light
-    denim jacket over a mint t-shirt" -> "light denim jacket"; "a long, soft ivory cotton nightgown with long
-    sleeves" -> "long soft ivory cotton nightgown". Accessories go (headphones, a necklace), so do what's
-    under or with it, and at most six words are kept from the end, where the garment's name is."""
-    text = str(text or "").strip()
-    if text.lower().startswith("your usual clothes"):
-        return garment(usual)
-    if "wireframe" in text:
-        return "glowing wireframe dress"
-    text = re.sub(r"^.*?\b(?:headphones|glasses|necklace|earrings|pendant)\s+and\s+", "", text)  # her headphones first
-    parts = [p for p in re.split(r"\s+and\s+(?=(?:a|an|the)\s)|,\s+(?=(?:a|an)\s)", text) if p.strip()]
-    main = [p for p in parts if not re.search(r"headphones|glasses|necklace|earrings|pendant|bracelet|sandals|boots|hat\b",
-                                              re.split(r" with | over ", p)[0], re.I)] or parts
-    piece = re.split(r" with | over | under | that | which |;", main[0] if main else "", maxsplit=1)[0]
-    cut = re.search(rf"\b({GARMENTS}),", piece)  # "work shirt, open at the collar": the garment ends at its comma
-    if cut:
-        piece = piece[:cut.end() - 1]
-    first = re.search(rf"\b({GARMENTS})\b", piece)  # a long tail after it ("blanket in deep red, rust and ... wrapped
-    if first and len(piece[first.end():].split()) > 4:  # around her shoulders") goes; a short one stays
-        piece = piece[:first.end()]
-    words = re.sub(r"^(a|an|the|her)\s+", "", piece.replace(",", " ").strip(), flags=re.I).split()[-6:]
-    while words and words[0].lower() in ("and", "or"):
-        words = words[1:]
-    return " ".join(words)
+    """Her clothes in a few words (tools/closet.py short_wear): "light denim jacket"."""
+    return closet.short_wear(text, usual)
 
 
 def look_wear(look):

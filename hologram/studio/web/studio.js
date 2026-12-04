@@ -687,6 +687,7 @@ function askIdeasButton() {
 
 function renderWishes() {
   const c = state.choom;
+  renderMoveNames();
   const done = c.wishesDone || [];
   if (!c.wishes?.length && !done.length) {
     const ask = askIdeasButton();
@@ -699,12 +700,22 @@ function renderWishes() {
     toast(made ? `“${w.what}” is on her list of wishes that came true` : `“${w.what}” is off her list`);
     renderWishes();
   });
+  // Her render list: a move she asked for in clothes it hasn't been rendered in (the glass told her so).
+  const planGap = (w) => attempt(async () => {
+    const r = await api(`/api/choom/${state.cid}/plangap`, w.render);
+    state.choom = r.choom;
+    const [name, message] = r.results[0] || [];
+    toast(name ? `${short(state.cid, name)} planned in ${r.look}${message !== 'ok' ? ` (check: ${message})` : ''}` : message || 'not planned', !name);
+    render();
+  });
   $('#wishes').replaceChildren(el('div', { className: 'wishes' },
     el('div', { className: 'row wishes-head' }, el('h3', {}, `${c.name}'s wishes`), askIdeasButton()),
     el('p', { className: 'hint' }, 'What she asked the glass for and hasn\'t got yet. Once it\'s made she can ask for it by name. Mark a wish made when it\'s on the glass, or let it go if it won\'t be.'),
     ...(c.wishes || []).map((w) => el('div', { className: 'wish' },
-      el('span', {}, el('b', {}, `“${w.what}”`), ` ${w.kind === 'wear' ? 'to wear' : 'a move'} · asked ${w.times > 1 ? `${w.times} times, last ` : ''}${day(w.last)}`),
-      w.kind === 'wear'
+      el('span', {}, el('b', {}, `“${w.what}”`), ` ${w.render ? 'her render list: she has this move, not in these clothes yet' : w.kind === 'wear' ? 'to wear' : 'a move'} · asked ${w.times > 1 ? `${w.times} times, last ` : ''}${day(w.last)}`),
+      w.render
+        ? el('button', { type: 'button', className: 'ghost', onclick: planGap(w), tip: 'Plan this move in these clothes, with the wording of the clip she has. It comes off this list by itself once it is built and on the glass' }, 'Plan it')
+        : w.kind === 'wear'
         ? el('button', { type: 'button', className: 'ghost', onclick: () => wishOutfit(w), tip: wishPlace(w) ? `Start clothes for her ${wishPlace(w)} (worn only there) with this as what she wears` : 'Start a new outfit with this as what she wears' },
           wishPlace(w) ? `Clothes for ${wishPlace(w)}` : 'New outfit')
         : el('button', { type: 'button', className: 'ghost', onclick: () => wishMove(w), tip: 'Write it as your own clip: a move that ends where it began (sitting down or leaving need new poses, not yet)' }, 'Write it'),
@@ -715,6 +726,27 @@ function renderWishes() {
       ...[...done].reverse().map((w) => el('div', { className: 'wish' },
         el('span', {}, el('b', {}, `“${w.what}”`), ` ${w.kind === 'wear' ? 'to wear' : 'a move'} · asked ${day(w.first || w.last)}, made ${day(w.made)}`)))) : null));
 }
+// What her moves are called (the Chooms' closet): each clip word with its name and a line about it.
+function renderMoveNames() {
+  const c = state.choom, box = $('#moveNames');
+  if (!box || box.contains(document.activeElement)) return;  // he's typing in it
+  const names = c.moveNames || {};
+  const row = (word) => {
+    const name = el('input', { value: names[word]?.name || '', placeholder: c.moveDefaults?.[word] || word, tip: 'Reads after “On the glass you …”: put your hand on his chest' });
+    const about = el('input', { value: names[word]?.about || '', placeholder: 'what it is, in a line (optional)', className: 'wide' });
+    const save = el('button', { type: 'button', className: 'ghost', onclick: attempt(async () => {
+      state.choom = (await api(`/api/choom/${state.cid}/movename`, { word, name: name.value, about: about.value })).choom;
+      toast(`${word}: ${name.value.trim() ? `she sees “${name.value.trim()}”` : 'back to its own word'}`);
+    }) }, 'Save');
+    return el('div', { className: 'movename' }, el('code', {}, word), name, about, save);
+  };
+  const words = c.moveWords || [];
+  const bare = words.filter((w) => !names[w]?.name && !c.moveDefaults?.[w]);
+  box.replaceChildren(
+    bare.length ? el('p', { className: 'hint' }, `${bare.length} of ${c.name}'s moves still show as their clip word: ${bare.join(', ')}`) : null,
+    ...[...bare, ...words.filter((w) => !bare.includes(w))].map(row));
+}
+
 // Her wish in the words a clip's wording needs: she writes "I stand on the patio ... I close my eyes,
 // bring both hands together", a clip says "She stands ... she closes her eyes, brings both hands
 // together". Only the verbs a move is made of are turned (a noun like "a smile" stays), so read it over.

@@ -35,7 +35,7 @@ import closet  # noqa: E402
 from clip_roles import clip_role  # noqa: E402
 
 STATUSES = ("planned", "queued", "rendered", "kept", "dropped")
-NOT_CHOOMS = {"jobs", "worklist", "notify", "schedule"}  # json files in studio/ that aren't Choom projects
+NOT_CHOOMS = {"jobs", "worklist", "notify", "schedule", "moves"}  # json files in studio/ that aren't Choom projects
 BUILD_MINUTES_PER_CLIP = 2.5  # masks, depth and relief of one new clip in a build (October 2026 builds)
 TAKES = CLIPS / "takes"  # earlier takes of re-rolled clips (render.collect)
 WHEN_WORDS = ("cold", "cool", "hot", "evening", "day", "night", "chosen")  # an outfit's name starts with when she wears it
@@ -354,7 +354,9 @@ class Project:
                 # (Genesis's sunset: her usual motes with a desert sunset below her, Nov 19 2026).
                 worn = self.looks[lid].get("closetWearing") or closet.wearing(subject, main)
                 looks[o] = {"tags": self.closet_words(lid),  # her usual clothes, changed some other way: say how
-                            "wearing": closet.same_clothes(subject, main) if worn == usual else worn}
+                            "wearing": closet.same_clothes(subject, main) if worn == usual else worn,
+                            # closetName: a few words of his for a list of her clothes ("denim overalls")
+                            **({"name": self.looks[lid]["closetName"]} if self.looks[lid].get("closetName") else {})}
         # Clothes she wears only at one of her places (her long cardigan on the patio): what she wears, and where.
         there = {}
         for lid, look in sorted(self.looks.items()):
@@ -375,6 +377,13 @@ class Project:
             part = f.with_suffix(".part")  # swapped in whole: the glass's server reads it any moment
             part.write_text(text)
             os.replace(part, f)
+        # What her moves are called and what each one is (move_names), in a file of its own beside it.
+        names = json.dumps(move_names(), indent=1) + "\n"
+        m = f.with_name("moves.json")
+        if not m.exists() or m.read_text() != names:
+            part = m.with_suffix(".moves-part")
+            part.write_text(names)
+            os.replace(part, m)
 
     def write_prefs(self):
         """portraits/<id>/prefs.json, her settings the glass reads again every minute (living.js): how much
@@ -452,6 +461,39 @@ class Project:
             looks[pose] = looks.get(pose, 0) + 1
         return {"id": self.id, "name": self.data.get("name", self.id), "counts": counts,
                 "onGlass": len(self.sequence), "looks": looks}
+
+
+MOVE_NAMES_FILE = PROJECTS / "moves.json"
+
+
+def move_names():
+    """{clip word: {"name": "put your hand on his chest", "about": "..."}}: what a move is called when a
+    Choom reads her closet or asks for it, and what it is in a line. A clip's name says little
+    ("handyour", "weightshift", "reddress" in a nightgown), and the four of them read their closets by
+    those words on Dec 3, 2026. One table for all of them, in the workspace (studio/moves.json), since a
+    move made for one sister is rendered for the others under the same word. A name reads after "On
+    the glass you ..."; two words with one name (lookup, lookingyou) are one move to her."""
+    try:
+        table = json.loads(MOVE_NAMES_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+    return {w: {k: str(v[k]).strip() for k in ("name", "about") if str(v.get(k) or "").strip()}
+            for w, v in sorted(table.items()) if isinstance(v, dict)}
+
+
+def set_move_name(word, name="", about=""):
+    """Name a move (or clear its name with both empty), and write every Choom's copy for the glass."""
+    table = move_names()
+    entry = {k: v.strip() for k, v in (("name", name), ("about", about)) if v and v.strip()}
+    if entry:
+        table[word] = entry
+    else:
+        table.pop(word, None)
+    part = MOVE_NAMES_FILE.with_suffix(".part")
+    part.write_text(json.dumps(table, indent=1, ensure_ascii=False) + "\n")
+    os.replace(part, MOVE_NAMES_FILE)
+    for cid in Project.ids():
+        Project.load(cid).write_closet()
 
 
 @contextlib.contextmanager

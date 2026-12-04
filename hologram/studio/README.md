@@ -676,15 +676,33 @@ looking-glass skill):
 |---|---|
 | `glass_move("a little dance")` | plays a move once, in the clothes she has on, at her next quiet moment on the glass within half an hour |
 | `glass_wear("my red dress")` | changes her clothes at her next quiet moment; she keeps them on until bedtime, or until she changes again (day clothes chosen by day: until 10 pm). Clothes she wears only at a place ("my long cardigan"): she goes there and changes into them, and back before she leaves |
-| `glass_closet()` | lists her moves and the clothes in her closet, never what she has on (a `chosen…` outfit says it's "worn only when you choose it", clothes for a place "worn only at your patio: you change into it there"); it only lists, and its answer points her to `glass_wear` |
+| `glass_closet()` | lists her moves and the clothes in her closet, never what she has on (a `chosen…` outfit says it's "worn only when you choose it", clothes for a place "worn only at your patio: you change into it there"); it only lists, and its answer points her to `glass_wear`. Each move comes by its name, with a line about it and how many of her clothes it's rendered in |
+| `glass_closet(about: "look out the window")` | one move, looked at closely: what it is, the clothes it has been rendered in, and the ones it hasn't yet |
 | `glass_wish("a midnight-blue silk slip dress")` | puts clothes or a move she'd like on her wish list; nothing changes on the glass |
 
 The glass answers from what's built:
 - **Moves** are her selfie moves, her full-body clips, and clips named for a move: a dance, a wave,
   a kiss, a curtsy. "Spin around" finds a twirl, and "flip my hair" finds a hair flip. A move plays only
-  in the clothes she has on: one she has only in an outfit is answered "only in" those clothes, and one
-  only in clothes she can't wear yet becomes a wish. Answers name the move as something she does
-  ("blow a kiss", "walk the runway").
+  in the clothes she has on, because each clip is one video in one set of clothes. The answer goes by
+  what she has on, or just chose with `glass_wear`:
+  - Rendered in those clothes: "On the glass you … at your next quiet moment."
+  - Not rendered in them yet: `done: false`, "hasn't been rendered in the clothes you have on yet", and
+    the clothes it does exist in. It also goes on **her render list** (below). The answer never names
+    what she has on.
+  - Only in clothes she can't wear yet: a wish.
+- **What a move is called.** A clip is named by a short word (`handyour`, `reddress`, `weightshift`),
+  and that word was all the Chooms saw until December 3, 2026, when they read `weightshift` as standing
+  quietly and "only in …" as a rule. **Plan & render → What her moves are called** gives each word a
+  name that reads after "On the glass you …" and a line saying what it is. The table is one for all
+  four (`studio/moves.json` in the workspace; each Choom's copy is `portraits/<id>/moves.json`, not in
+  git), since a move written for one sister is rendered for the others under the same word. Two words
+  with one name (`lookup`, `lookingyou`) are one move to her. A place's name there is how going to it is
+  said ("stand at your fence line"). When you write a clip of your own, name it for the act, not the
+  garment: it may be rendered in other clothes later.
+- **Her render list.** A move she asked for in clothes it isn't rendered in is noted with her wishes as
+  "her render list", with how often she asked. **Plan it** plans that move in those clothes from the
+  clip she has (her own moves, her sisters', or the library), and it leaves the list by itself once it
+  is built and on the glass. This is how what the Chooms ask for sets what gets rendered next.
 - **Places** answer to their name and the words of their description: "sit by the fire" finds
   Genesis's campfire once `to_campfire` is built. The glass changes her into her usual clothes if
   need be, cuts to her full body, and she sits down; she stays about ten minutes (`placeMinutes`),
@@ -705,7 +723,9 @@ The glass answers from what's built:
   wireframe dress", "my cream blouse". A tie with them goes to them. "Own" beside a garment means that
   garment ("my own green dress" is her green dress).
 - **What her closet calls each outfit** (`glass_closet`, and "you change into …") is what she wears in
-  it. A look in her usual clothes, changed some other way, is named by what she holds there or not:
+  it. A look's `closetWearing` says it in other words where the picture's wording isn't for her to read
+  (words meant for Klein), and `closetName` is its few words for a list ("denim overalls"; without one
+  the glass shortens the description itself). A look in her usual clothes, changed some other way, is named by what she holds there or not:
   Optic's heart-aside look is "your usual clothes, without a glowing fire agate heart". A pose is not
   clothes, so it stays out.
 

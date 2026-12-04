@@ -708,7 +708,7 @@ The looking-glass skill in the Choom app (`skills/core/looking-glass`) gives eac
 |---|---|
 | `glass_move` | a move at her next quiet moment on the glass, if that comes within half an hour |
 | `glass_wear` | clothes from her closet on the glass, kept until bedtime unless she changes again (day clothes chosen by day: until 10 pm) |
-| `glass_closet` | what she has (moves and clothes), never what she has on; it only lists, and its answer points her to `glass_wear`. A `chosen…` outfit is listed as "worn only when you choose it"; change clips aren't moves |
+| `glass_closet` | what she has (moves and clothes), never what she has on; it only lists, and its answer points her to `glass_wear`. Moves come grouped by how far each is rendered across her clothes, by name, with a line about each; with `what` (the tool's `about`) it's one move: `rendered_in` and `not_rendered_yet_in`. A `chosen…` outfit is listed as "worn only when you choose it"; change clips aren't moves |
 | `glass_wish` | puts clothes or a move she'd like on the wish list, without changing anything |
 
 **How a request travels.** Like the camera, these go over the hologram feed:
@@ -732,9 +732,15 @@ The looking-glass skill in the Choom app (`skills/core/looking-glass`) gives eac
   A move plays in the clothes she has on: from her current pose if she has it there, else as a cut to
   her whole figure in those clothes, else through a pose change in them (Aloy raises her hand first).
   A move she has only in other clothes doesn't play; the page logs a `glass` entry with `missed`.
-  The answer says so: a move only in an outfit is answered "only in <those clothes>: next time you're
-  on the glass and quiet in it", and one only in clothes she can't wear yet becomes a wish. Answers name
-  each move as something she does (`MOVE_NAMES` in `tools/closet.py`: "blow a kiss", "walk the runway").
+  The answer goes by what she has on (`wearing_now`: what she chose with `glass_wear` in the last 15
+  minutes, else what the page's status last showed her in; unknown at one of her places). In those
+  clothes: `done: true`. Not rendered in them: `done: false`, "hasn't been rendered in the clothes you
+  have on yet", the clothes it exists in (`rendered_in`), and a wish with `render: {move, outfit}`, her
+  render list in the Studio. Only in clothes she can't wear yet: a wish. Until December 3, 2026 it said
+  "only in <those clothes>" with `done: true`, and promised a move she had only in her usual clothes
+  while she wore an outfit. Answers name each move as something she does: the Studio's table
+  (`portraits/<id>/moves.json`, merged into the closet as `moveNames`), else `MOVE_NAMES` in
+  `tools/closet.py`. A move asked for by its whole name or its clip word is that move and no other.
 - **Clothes:** outfits she can wear (with a `talk` clip), and her usual clothes, are matched.
   - Her usual clothes match by description: closet.json's `usual` plus what she holds in her main look
     (Optic's heart), or, when her usual look names no clothes, her main Subject from the Studio project
