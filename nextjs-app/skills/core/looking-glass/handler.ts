@@ -37,7 +37,7 @@ export default class LookingGlassHandler extends BaseSkillHandler {
         answer = await askGlass(choom, 'wear', arg('clothes'));
         break;
       case 'glass_closet':
-        answer = await askGlass(choom, 'closet');
+        answer = await askGlass(choom, 'closet', arg('about'));
         break;
       case 'glass_wish':
         return this.wish(toolCall, choom);

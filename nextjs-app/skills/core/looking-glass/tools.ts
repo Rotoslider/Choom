@@ -4,7 +4,7 @@ export const tools: ToolDefinition[] = [
   {
     name: 'glass_move',
     description:
-      'Do a move on the Looking Glass, the hologram of you at Donny\'s desk: a dance, a twirl, a wave, a curtsy, blowing a kiss. It plays once, at your next quiet moment. A move you don\'t have yet goes on Donny\'s wish list for the glass.',
+      'Do a move on the Looking Glass, the hologram of you at Donny\'s desk: a dance, a twirl, a wave, a curtsy, blowing a kiss. It plays once, at your next quiet moment. Every move is its own video, rendered once for each set of clothes, so it plays only if it has been rendered in the clothes you have on; if it hasn\'t, the answer says so (done: false) and it goes on Donny\'s render list. A move you don\'t have at all goes on his wish list.',
     parameters: {
       type: 'object',
       properties: {
@@ -58,10 +58,15 @@ export const tools: ToolDefinition[] = [
   {
     name: 'glass_closet',
     description:
-      'Lists what you can do and wear on the Looking Glass: your moves and the clothes in your closet there. It only lists and changes nothing; to change clothes, use glass_wear. It doesn\'t say what you have on at the moment.',
+      'Lists what you can do and wear on the Looking Glass: your moves (each with what it is, and how many of your clothes it has been rendered in so far) and the clothes in your closet there. With `about` set to one move, says exactly which clothes that move has been rendered in and which not yet. It only lists and changes nothing; to change clothes, use glass_wear. It doesn\'t say what you have on at the moment. One call tells you everything: no need to call it again in the same conversation unless something was built.',
     parameters: {
       type: 'object',
-      properties: {},
+      properties: {
+        about: {
+          type: 'string',
+          description: 'Optional: one move to look at closely, e.g. "look out the window". Leave out for the whole closet.',
+        },
+      },
       required: [],
     },
   },

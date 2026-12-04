@@ -17,9 +17,13 @@ export interface GlassAnswer {
   error?: string;
   done?: boolean;      // false: she hasn't got it yet (it went on the wish list)
   message?: string;    // for her, in her own words' place
-  moves?: string[];
+  moves?: string[] | Record<string, string[]>;  // the closet: grouped by how far each is rendered across her clothes
   clothes?: string[];
   note?: string;
+  move?: string;                 // glass_closet about one move: its name, what it is, where it is rendered
+  about?: string;
+  rendered_in?: string[];
+  not_rendered_yet_in?: string[];
 }
 
 type Pending = { resolve: (a: GlassAnswer) => void; timer: ReturnType<typeof setTimeout> };
