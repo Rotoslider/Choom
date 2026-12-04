@@ -38,6 +38,7 @@ stop_all() {
   pkill -f -- "$DIR/server.py" || true
   pkill -f -- "$DIR/tower_ears.py" || true
   pkill -f -- "$DIR/tower_eyes.py" || true
+  pkill -f -- "$DIR/tools/layout.py --watch" || true
   pkill -f -- "pw-record --rate (16000|48000) --channels 1 --format s16 -" || true  # its recorder
   # Hand the voice back to the browsers right away instead of waiting for the heartbeat to lapse.
   curl -s -m 3 -X POST -H 'Content-Type: application/json' -d '{"voice":false}' \
@@ -67,6 +68,15 @@ if [[ ! -f "$DIR/$PAGE.html" ]]; then
   exit 1
 fi
 
+# Monitors first: after a boot the ports can be numbered anew and GNOME then lays everything out in a row
+# with the kitchen screen unrotated (Dec 4 2026). tools/layout.py puts each monitor back by its own name.
+# When it moved something, GNOME gets a moment to follow before the windows are placed.
+if [[ "${HOLOGRAM_LAYOUT:-1}" != 0 ]]; then
+  LAYOUT=$(python3 "$DIR/tools/layout.py" 2>&1 || true)
+  echo "$LAYOUT"
+  if grep -q "layout: moved" <<< "$LAYOUT"; then sleep 3; fi
+fi
+
 # The Portrait is the connected output running at its native 1536x2048.
 GEOM=$(xrandr --query | grep " connected" | grep -o "1536x2048+[0-9]*+[0-9]*" | head -1 || true)
 if [[ -z "$GEOM" ]]; then
@@ -78,6 +88,11 @@ X=${POS%+*}
 Y=${POS#*+}
 
 stop_all
+
+# Keeps the monitors in place for as long as the glass is up (see tools/layout.py).
+if [[ "${HOLOGRAM_LAYOUT:-1}" != 0 ]]; then
+  setsid nohup python3 "$DIR/tools/layout.py" --watch >> "$(logto layout.log)" 2>&1 < /dev/null &
+fi
 sleep 0.5
 nohup python3 "$DIR/server.py" --port "$PORT" >> "$(logto server.log)" 2>&1 &
 sleep 0.5
