@@ -623,6 +623,50 @@ async function screenedDoorways(): Promise<Doorway[]> {
   }
 }
 
+/** Every door in bridge-config.json, with or without a screen (read only). */
+async function configuredDoors(): Promise<Doorway[]> {
+  try {
+    const doors = JSON.parse(await readFile(BRIDGE_CONFIG_PATH, 'utf-8'))?.homeAssistant?.doors;
+    return Array.isArray(doors) ? doors.filter((d: Doorway) => d?.door) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Each door for the house glance: its exact id, open or closed, and when it
+ * last changed (and the same for its screen). Aloy's door sweep wrote a
+ * template with guessed ids (binary_sensor.north_door, .shop_door) on nearly
+ * every patrol, 9 failed calls on 2026-12-03, and then papered over the
+ * missing ones with as_timestamp(..., 0); with this she has no template to write.
+ */
+export function doorFacts(doors: Doorway[], live: Map<string, HAEntity>): Array<Record<string, unknown>> {
+  const part = (id: string) => {
+    const e = live.get(id);
+    const state = e?.state === 'on' ? 'open' : e?.state === 'off' ? 'closed' : e ? e.state : 'no reading';
+    return { id, state, ...(e?.last_changed && { changed: e.last_changed }) };
+  };
+  return doors.filter(d => d.door).map(d => ({
+    name: d.name || d.door,
+    door: part(d.door!),
+    ...(d.screen && { screen: part(d.screen) }),
+    ...(d.leads && { leads: d.leads }),
+  }));
+}
+
+/** doorFacts from the live states, plus the note about change times a restart gave; nothing when no door is set up. */
+async function doorsForGlance(ha: HomeAssistantService): Promise<Record<string, unknown>> {
+  try {
+    const doors = await configuredDoors();
+    if (!doors.length) return {};
+    const live = await ha.statesOf(doors.flatMap(d => [d.door!, ...(d.screen ? [d.screen] : [])]));
+    const note = await resetTimesNote(ha);
+    return { doors: doorFacts(doors, live), ...(note && { doors_times_note: note }) };
+  } catch {
+    return {};
+  }
+}
+
 /** The doorways (with a screen) a result shows, by entity id or name, each with doorwayVerdict. */
 async function doorwaysNow(ha: HomeAssistantService, result: unknown): Promise<string[]> {
   const text = typeof result === 'string' ? result : JSON.stringify(result ?? '');
@@ -1132,7 +1176,10 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
             // name it ("doesn't exist" also marks the error as recoverable).
             const missing = await templateMissingNote(ha, template, false);
             if (!missing.note) throw err;
-            return this.error(toolCall, `Home Assistant error: ${err instanceof Error ? err.message : String(err)}.${missing.note}`);
+            const doorHint = missing.ids.some(id => /door|screen/i.test(id))
+              ? ' For doors and screens, ha_get_home_status lists each one with its exact id, open or closed, and when it last changed: no template needed.'
+              : '';
+            return this.error(toolCall, `Home Assistant error: ${err instanceof Error ? err.message : String(err)}.${missing.note}${doorHint}`);
           }
           const missing = await templateMissingNote(ha, template, true);
           const timesNote = /\blast_(changed|updated|reported)\b/.test(template) ? await resetTimesNote(ha) : '';
@@ -1295,7 +1342,7 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
           // glancing at the house would notice; `focus`, `domain` and `detail`
           // open the rest one call at a time.
           if (!wantDetail && !focus && !domainFilter) {
-            return this.success(toolCall, await ha.getCompactHomeStatus());
+            return this.success(toolCall, { ...(await ha.getCompactHomeStatus()), ...(await doorsForGlance(ha)) });
           }
 
           const groups = await ha.getHomeSummary(includeOff);
@@ -1339,6 +1386,7 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
             ...(focus && { focus }),
             ...(domainFilter && { domain: domainFilter }),
             domains: formatted,
+            ...(!focus && !domainFilter && await doorsForGlance(ha)),
             include_off: includeOff,
             ...(omitted > 0 && {
               note: `${omitted} entities not shown. Narrow with domain="<domain>" or focus="<keyword>" to see a specific set.`,

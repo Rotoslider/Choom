@@ -236,7 +236,10 @@ describe("Donny's note on the east screen door", () => {
     expect(note).toMatch(/he normally keeps it open/);
     expect(note).toMatch(/opens the East door and closes the screen to let the house breathe; that's fine too/);
     expect(note).toMatch(/Only both open for more than a minute or so is a problem: rattlesnakes can get in/);
-    expect((r.result as { doorways_now?: string[] }).doorways_now).toEqual(['East door: fine. The screen is open and the door is closed.']);
+    // The glance lists every door now (Dec 4 2026), so each doorway with a screen gets its verdict.
+    expect((r.result as { doorways_now?: string[] }).doorways_now).toContain('East door: fine. The screen is open and the door is closed.');
+    const doors = (r.result as { doors?: Array<{ name: string; screen?: { id: string; state: string } }> }).doors || [];
+    expect(doors.find(d => d.name === 'east door')?.screen).toMatchObject({ id: SCREEN, state: 'open' });
   });
 });
 

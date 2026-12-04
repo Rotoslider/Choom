@@ -187,7 +187,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: 'ha_get_home_status',
-    description: 'Glance at the house — this alone answers "who is home", "what is on", "is anything open", "any problems", plus climate and the key power/solar/battery/temperature readings. Call it with no arguments first. Only if you need a specific set, pass focus="solar" (any keyword) or domain="sensor"; detail=true lists every entity (capped per domain).',
+    description: 'Glance at the house — this alone answers "who is home", "what is on", "is anything open", "any problems", plus climate and the key power/solar/battery/temperature readings. It also lists every door (and its screen) with its exact entity id, open or closed, and when it last changed, so a door sweep needs nothing else. Call it with no arguments first. Only if you need a specific set, pass focus="solar" (any keyword) or domain="sensor"; detail=true lists every entity (capped per domain).',
     parameters: {
       type: 'object',
       properties: {

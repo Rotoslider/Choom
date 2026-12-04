@@ -266,6 +266,10 @@ export default class GroupChatHandler extends BaseSkillHandler {
         const archivedList = archived.length
           ? ` Archived rooms (read-only, anyone can read them): ${archived.slice(0, 10).map(r => `"${this.roomLabel(r)}"`).join(', ')}.`
           : '';
+        // A file path is not a room (Eve, 2026-12-03: read_room("selfies_eve/gate_watch.md")).
+        if (roomArg && /[\\/]|\.(md|txt|json|jpe?g|png|pdf)$/i.test(roomArg.trim())) {
+          return this.error(toolCall, `"${roomArg}" is a file, not a room: read it with workspace_read_file. read_room is only for group rooms (list_my_rooms shows them).`);
+        }
         if (mine.length === 0) return this.error(toolCall, `You're not in any live group rooms, so pass the name of the room to read as "room".${archivedList} To read a live room, join_room adds you to it first (list_my_rooms shows them all).`);
         return this.error(toolCall, `Which room do you want to read? You're in: ${mine.map(r => `"${this.roomLabel(r)}"`).join(', ')}. Pass the name as the "room" parameter. (You can only read live rooms you're in — join_room adds you to one first.)${archivedList}`);
       }
