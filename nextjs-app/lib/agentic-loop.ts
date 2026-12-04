@@ -645,6 +645,8 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
             // than inheriting the primary model's profile that was applied earlier in this request.
             const stUserProfiles = (settings?.modelProfiles as LLMModelProfile[]) || [];
             const stProfile = findLLMProfile(simpleTasksModel, stUserProfiles);
+            // The swapped model sets thinking its own way, not her model's.
+            llmSettings.reasoningEffort = stProfile?.reasoningEffort;
             if (stProfile) {
               if (stProfile.temperature !== undefined) llmSettings.temperature = stProfile.temperature;
               if (stProfile.topP !== undefined) llmSettings.topP = stProfile.topP;
@@ -1205,6 +1207,7 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
                     // switch (e.g. Qwen 3.6 → Gemma 4) routed with the ORIGINAL
                     // model's flag.
                     llmSettings.enableThinking = fbSettings.enableThinking;
+                    llmSettings.reasoningEffort = fbSettings.reasoningEffort;
 
                     // Chinese-origin models (DeepSeek, GLM, Baichuan, Qwen) sometimes
                     // respond in Chinese. Inject a language enforcement reminder.

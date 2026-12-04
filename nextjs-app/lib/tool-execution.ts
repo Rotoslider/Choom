@@ -2227,11 +2227,13 @@ export async function executeToolCall(
       const visionProfile = findVisionProfile(visionModel, userVisionProfiles);
       let visionMaxDimension: number | undefined;
       let visionMaxSizeBytes: number | undefined;
+      let visionReasoningEffort: string | undefined;
       if (visionProfile) {
         if (visionProfile.maxTokens !== undefined) visionSettings.maxTokens = visionProfile.maxTokens;
         if (visionProfile.temperature !== undefined) visionSettings.temperature = visionProfile.temperature;
         visionMaxDimension = visionProfile.customImageSize ? visionProfile.maxImageDimension : undefined; // else the model's own size
         visionMaxSizeBytes = visionProfile.maxImageSizeBytes;
+        visionReasoningEffort = visionProfile.reasoningEffort;
         console.log(`   👁️  Vision profile applied: "${visionProfile.label || visionProfile.modelId}" (maxDim=${visionMaxDimension}, maxSize=${visionMaxSizeBytes ? Math.round(visionMaxSizeBytes / 1024 / 1024) + 'MB' : 'default'})`);
       }
 
@@ -2263,6 +2265,7 @@ export async function executeToolCall(
         ...visionSettings,
         maxImageDimension: visionMaxDimension,
         maxImageSizeBytes: visionMaxSizeBytes,
+        reasoningEffort: visionReasoningEffort,
       });
       const result = await visionService.analyzeImage({
         prompt: toolCall.arguments.prompt as string,

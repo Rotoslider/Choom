@@ -99,6 +99,29 @@ export const BUILTIN_LLM_PROFILES: LLMModelProfile[] = [
     toolExposure: 'skills',
   },
   {
+    // Qwen4 35B-A3B (MoE, 3B active), Q8 GGUF in LM Studio on the Mac
+    // (2026-12-04). Thinking is set with reasoning_effort: this model ignores
+    // chat_template_kwargs.enable_thinking and thinks anyway. Off by default,
+    // with Qwen's non-thinking sampling (temp 0.7, top_p 0.8, top_k 20,
+    // presence_penalty 1.5). With thinking on, Qwen's values are temp 1.0,
+    // top_p 0.95, top_k 20 and no presence penalty; 'low' is the effort used.
+    // Thinking arrives on reasoning_content and the reply on content.
+    // Measured that day: ~65 tok/s out and ~1,400 tok/s in, about twice
+    // Qwen 3.8 27B (MLX 4-bit) out and four times in.
+    modelId: 'qwen/qwen4-35b-a3b',
+    label: 'Qwen4 35B-A3B (Local)',
+    builtIn: true,
+    temperature: 0.7,
+    topP: 0.80,
+    maxTokens: 8192,
+    contextLength: 1048576,
+    topK: 20,
+    presencePenalty: 1.5,
+    enableThinking: false,
+    reasoningEffort: 'low',
+    toolExposure: 'skills',
+  },
+  {
     modelId: 'minimaxai/minimax-m2.7',
     label: 'MiniMax M2.7',
     builtIn: true,
@@ -271,6 +294,21 @@ export const BUILTIN_VISION_PROFILES: VisionModelProfile[] = [
     maxImageDimension: 1536,
     maxImageSizeBytes: 20 * 1024 * 1024,
     supportedFormats: ['png', 'jpeg', 'webp', 'gif'],
+  },
+  // Qwen4 35B-A3B in LM Studio (2026-12-04). Low thinking: on the gate
+  // camera, the girls' pictures (extra limbs) and Genesis's four known-answer
+  // pictures it was as right as high and about a third quicker; see the
+  // commit message for the numbers. The reply needs room after the thinking.
+  {
+    modelId: 'qwen/qwen4-35b-a3b',
+    label: 'Qwen4 35B-A3B Vision (Local)',
+    builtIn: true,
+    maxTokens: 8192,
+    temperature: 1.0,
+    maxImageDimension: 1536,
+    maxImageSizeBytes: 20 * 1024 * 1024,
+    supportedFormats: ['png', 'jpeg', 'webp', 'gif'],
+    reasoningEffort: 'low',
   },
   // The Mac's everyday vision model: small, fast, and it does not tie up the
   // 31B while a Choom is using it (2026-09-16).

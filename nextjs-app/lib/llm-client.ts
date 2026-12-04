@@ -44,6 +44,7 @@ export interface ChatCompletionRequest {
   top_k?: number;
   repetition_penalty?: number;
   chat_template_kwargs?: Record<string, unknown>;
+  reasoning_effort?: string;
 }
 
 export interface TokenUsageData {
@@ -125,6 +126,15 @@ export function sanitizeMessages(messages: ChatMessage[]): ChatMessage[] {
   return out;
 }
 
+/**
+ * The reasoning_effort to send, for a model whose profile names one (see
+ * LLMModelProfile.reasoningEffort); undefined for every other model.
+ */
+export function reasoningEffortFor(settings: Pick<LLMSettings, 'reasoningEffort' | 'enableThinking'>): string | undefined {
+  if (!settings.reasoningEffort) return undefined;
+  return settings.enableThinking === false ? 'none' : settings.reasoningEffort;
+}
+
 export class LLMClient {
   private endpoint: string;
   public settings: LLMSettings;
@@ -167,6 +177,8 @@ export class LLMClient {
     if (this.settings.enableThinking !== undefined) {
       body.chat_template_kwargs = { enable_thinking: this.settings.enableThinking };
     }
+    const effort = reasoningEffortFor(this.settings);
+    if (effort) body.reasoning_effort = effort;
 
     if (tools && tools.length > 0) {
       // Slim down tool definitions: truncate descriptions and strip parameter
@@ -259,6 +271,8 @@ export class LLMClient {
     if (this.settings.enableThinking !== undefined) {
       body.chat_template_kwargs = { enable_thinking: this.settings.enableThinking };
     }
+    const effort = reasoningEffortFor(this.settings);
+    if (effort) body.reasoning_effort = effort;
 
     if (tools && tools.length > 0) {
       body.tools = tools.map((t) => ({

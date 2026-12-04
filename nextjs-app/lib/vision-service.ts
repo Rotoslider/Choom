@@ -9,6 +9,7 @@ import path from 'path';
 import sharp from 'sharp';
 import { visionInputSize } from '@/lib/vision-input-size';
 import { parseRegion, REGION_EXAMPLES, type Region } from '@/lib/vision-region';
+import { findVisionProfile } from '@/lib/model-profiles';
 
 export interface VisionRequest {
   prompt: string;
@@ -38,6 +39,8 @@ export interface VisionServiceConfig {
   /** A custom longest side (Settings > Optic > profile, "custom image size"); otherwise the model's own size. */
   maxImageDimension?: number;
   maxImageSizeBytes?: number;      // default: 10MB
+  /** reasoning_effort for this model; when not given, the model's built-in vision profile decides. */
+  reasoningEffort?: string;
 }
 
 const DEFAULT_MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
@@ -95,6 +98,7 @@ export class VisionService {
   private model: string;
   private maxTokens: number;
   private temperature: number;
+  private reasoningEffort?: string;
   private apiKey?: string;
   private customImageDimension?: number;
   private maxImageSizeBytes: number;
@@ -121,6 +125,8 @@ export class VisionService {
     this.model = config.model;
     this.maxTokens = config.maxTokens;
     this.temperature = config.temperature;
+    // A caller without a profile of its own (a room picture's short description) still gets the model's setting.
+    this.reasoningEffort = config.reasoningEffort ?? findVisionProfile(config.model)?.reasoningEffort;
     this.apiKey = config.apiKey;
     this.customImageDimension = config.maxImageDimension || undefined;
     this.maxImageSizeBytes = config.maxImageSizeBytes || DEFAULT_MAX_IMAGE_SIZE_BYTES;
@@ -221,6 +227,7 @@ export class VisionService {
         max_tokens: this.maxTokens,
         temperature: this.temperature,
         stream: false,
+        ...(this.reasoningEffort ? { reasoning_effort: this.reasoningEffort } : {}),
       }),
     });
 

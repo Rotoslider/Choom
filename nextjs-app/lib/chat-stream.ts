@@ -284,7 +284,7 @@ export async function runChatTurn(params: ChatTurnParams): Promise<void> {
               const { client: pClient } = await createClientForFallback(plannerFb);
               // Override endpoint if explicitly set (e.g. different LM Studio instance)
               if (llmSettings.plannerEndpoint) {
-                const plannerSettings: LLMSettings = { ...llmSettings, model: plannerModel, endpoint: llmSettings.plannerEndpoint };
+                const plannerSettings: LLMSettings = { ...llmSettings, model: plannerModel, endpoint: llmSettings.plannerEndpoint, reasoningEffort: undefined };
                 plannerClient = new LLMClient(plannerSettings);
               } else {
                 plannerClient = pClient;

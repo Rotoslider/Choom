@@ -1012,6 +1012,7 @@ export async function POST(request: NextRequest) {
         if (profile.topK !== undefined) llmSettings.topK = profile.topK;
         if (profile.repetitionPenalty !== undefined) llmSettings.repetitionPenalty = profile.repetitionPenalty;
         if (profile.enableThinking !== undefined) llmSettings.enableThinking = profile.enableThinking;
+        if (profile.reasoningEffort !== undefined) llmSettings.reasoningEffort = profile.reasoningEffort;
         if (profile.replyInReasoning !== undefined) llmSettings.replyInReasoning = profile.replyInReasoning;
         if (profile.toolExposure !== undefined) llmSettings.toolExposure = profile.toolExposure;
 
@@ -1151,6 +1152,7 @@ export async function POST(request: NextRequest) {
       // (e.g., LM Studio's Qwen template breaks tool calling with this flag).
       // Only re-add if the fallback's own profile explicitly sets it.
       fbSettings.enableThinking = undefined;
+      fbSettings.reasoningEffort = undefined;
       fbSettings.replyInReasoning = undefined;
 
       // Apply the fallback model's profile (temperature, topP, etc.) instead of
@@ -1166,6 +1168,7 @@ export async function POST(request: NextRequest) {
         if (fbProfile.presencePenalty !== undefined) fbSettings.presencePenalty = fbProfile.presencePenalty;
         if (fbProfile.repetitionPenalty !== undefined) fbSettings.repetitionPenalty = fbProfile.repetitionPenalty;
         if (fbProfile.enableThinking !== undefined) fbSettings.enableThinking = fbProfile.enableThinking;
+        if (fbProfile.reasoningEffort !== undefined) fbSettings.reasoningEffort = fbProfile.reasoningEffort;
         if (fbProfile.replyInReasoning !== undefined) fbSettings.replyInReasoning = fbProfile.replyInReasoning;
         console.log(`   📋 Applied profile for fallback model ${fb.model}`);
       } else {

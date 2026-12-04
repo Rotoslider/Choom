@@ -121,6 +121,12 @@ export interface LLMModelProfile {
   topK?: number;
   repetitionPenalty?: number;
   enableThinking?: boolean;
+  // For a model whose thinking is set with the OpenAI-style reasoning_effort
+  // field instead of chat_template_kwargs.enable_thinking (Qwen4 in LM Studio
+  // ignores the latter and keeps thinking, 2026-12-04). This is the effort used
+  // when thinking is on; enableThinking === false sends 'none'. Leave unset for
+  // every other model: the field is then not sent at all.
+  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
   // The model's conversational REPLY arrives on delta.reasoning_content when
   // thinking is off (Qwen 3.6 GGUF in LM Studio). The agentic loop then uses
   // that channel as the reply when there is no normal content and no tool
@@ -147,6 +153,10 @@ export interface VisionModelProfile {
   maxImageSizeBytes?: number;      // replaces hardcoded 10MB
   supportedFormats?: string[];     // e.g. ['png', 'jpeg', 'webp']
   outputFormat?: string;           // convert to before sending
+  // Sent as reasoning_effort with every look, for a model that sets thinking
+  // that way (Qwen4 in LM Studio: none / low / high / xhigh). Unset = not sent,
+  // and the model uses its own default.
+  reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
 }
 
 export interface TTSProviderConfig {
@@ -192,6 +202,7 @@ export interface LLMSettings {
   topK?: number;
   repetitionPenalty?: number;
   enableThinking?: boolean;
+  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'; // see LLMModelProfile.reasoningEffort
   replyInReasoning?: boolean; // see LLMModelProfile.replyInReasoning
   toolExposure?: 'full' | 'skills'; // see LLMModelProfile.toolExposure
   // Planner model — optional fast model for plan creation (JSON generation)
