@@ -166,13 +166,20 @@ def progress(name):
 _unmatched_seen = set()
 
 
+def temporary(f):
+    """One of Wan2GP's working files, or a file that is gone again. The Dec 2026 Wan2GP also writes
+    tmp<random>_continue1.mp4 into clips/ for a moment while it finishes a video; one vanished between
+    the listing and its stat() and failed a finished render (Dec 5 2026)."""
+    return f.stem.endswith("_tmp") or f.name.startswith("tmp") or not f.exists()
+
+
 def unmatched(since):
     """Videos Wan2GP wrote into clips/ since `since` (epoch s) that match no clip: if its output
     naming ever changes, every clip would look unrendered and go back to planned, so this is said
     out loud instead (the files are left where they are)."""
     out = []
     for f in CLIPS.glob("*.mp4"):
-        if f.stat().st_mtime < since or f.stem.endswith("_tmp"):
+        if temporary(f) or f.stat().st_mtime < since:
             continue
         m = OUTPUT.match(f.name)
         if m or re.match(r"^\d{4}-\d\d-\d\d", f.name):  # a Wan2GP name collect() didn't take (no clip has its seed)
@@ -193,7 +200,7 @@ def collect():
         m = OUTPUT.match(f.name)
         # Wan2GP writes the video as <name>_tmp.mp4, then adds the sound track into <name>.mp4: leave
         # its temporary file alone, and anything still being written.
-        if f.stem.endswith("_tmp") or time.time() - f.stat().st_mtime < 30:
+        if temporary(f) or time.time() - f.stat().st_mtime < 30:
             continue
         if not m or int(m.group(1)) not in seeds:
             if re.match(r"^\d{4}-\d\d-\d\d", f.name) and f.name not in _unmatched_seen:
