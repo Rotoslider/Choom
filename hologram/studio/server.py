@@ -121,15 +121,27 @@ def wishes(cid):
         return []
 
 
+def move_of(proj, name):
+    """The move a clip of hers is, by the rule her closet uses (tools/closet.py moves): a selfie move, a
+    full-body clip or a move word (a dance, a wave); None for anything else. A quiet moment can share
+    a move's word and still be another clip: Genesis's posesparkle (her motes grow brighter, the move
+    she asks for) and idle_sparkle (her cheeks sparkle, played by itself). A square planned from the
+    quiet one was "kept already" in 31 of her outfits (Donny, Dec 7, 2026)."""
+    c = proj.clips[name]
+    look, moods = c.get("from", ""), c.get("moods") or []
+    if look != c.get("to") or base_of(look) not in ("main", "relaxed", "full") or moods in (["windy"], ["change"], ["go"]):
+        return None
+    word = closet_mod.move_word(proj.id, f"{name}.mp4")
+    return word if word and ("pose" in moods or base_of(look) == "full" or word in closet_mod.MOVE_WORDS) else None
+
+
 def gap_clip(proj, word, outfit):
     """The clip that would give her a move she has in other clothes in this outfit too ("" for her usual
     clothes): (clip name, look), from the name of a clip of that move she has, or None. Her render list
     (a wish with "render") is made of these: she asked for a move in clothes it wasn't rendered in."""
     for name, c in sorted(proj.clips.items(), key=lambda kv: (outfit_of(kv[1].get("from", "")) is not None, kv[0])):
         look = c.get("from", "")
-        if c.get("status") != "kept" or look != c.get("to") or base_of(look) not in closet_mod.FRAMES:
-            continue
-        if closet_mod.move_word(proj.id, f"{name}.mp4") != word:
+        if c.get("status") != "kept" or move_of(proj, name) != word:
             continue
         part, theirs = name.removeprefix(f"{proj.id}_"), outfit_of(look)
         if theirs:
@@ -151,12 +163,8 @@ def move_grid(proj):
     a time, and couldn't see which pairs were made (Dec 3, 2026)."""
     grid = {}
     for name, c in proj.clips.items():
-        look, moods = c.get("from", ""), c.get("moods") or []
-        if look != c.get("to") or base_of(look) not in ("main", "relaxed", "full") or moods in (["windy"], ["change"], ["go"]):
-            continue
-        word = closet_mod.move_word(proj.id, f"{name}.mp4")
-        if word and ("pose" in moods or base_of(look) == "full" or word in closet_mod.MOVE_WORDS):
-            grid.setdefault(word, {}).setdefault(outfit_of(look) or "", []).append(name)
+        if word := move_of(proj, name):
+            grid.setdefault(word, {}).setdefault(outfit_of(c.get("from", "")) or "", []).append(name)
     return grid
 
 
