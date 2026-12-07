@@ -51,6 +51,7 @@ import {
 } from '@/lib/chat-shared';
 import { type ToolContext, executeToolCall, executeToolCallViaSkills } from '@/lib/tool-execution';
 import { dropStaleReads, dropUndoneChanges } from '@/lib/tool-dedup';
+import { promptEcho, promptLines, PROMPT_ECHO_NOTE } from '@/lib/prompt-echo';
 import { emptyArgsError } from '@/lib/tool-arg-repair';
 import { failureKey, targetOfFailureKey, toolOfFailureKey } from '@/lib/tool-failure-key';
 import type { LLMSettings, ToolCall, ToolResult, ToolDefinition, LLMProviderConfig, LLMModelProfile } from '@/lib/types';
@@ -776,6 +777,8 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
           let deliberationNudged = false; // Guard: one "you thought but didn't act" nudge per request
           const autoOpenedSkills = new Set<string>(); // skills-mode: each skill auto-opened at most once per request
           let duplicateFinalNudged = false; // one retry when the would-be final reply was dropped as a repeat
+          let promptEchoNudged = false; // one retry when a reply was the app's own prompt copied out
+          let promptEchoLines: Set<string> | null = null; // the long lines of this turn's prompt, read when first needed
           let deliveredReplyNoted = false; // told once that her reply already went out before a tool round (DELIVERED_REPLY_NOTE)
           // heartbeat_complete with nothing written (2026-11-02, see the terminator below):
           let wroteNothingNudged = false; // asked once per wake-up
@@ -1569,6 +1572,24 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
                 ).trim();
                 console.log(`   🧹 ${choomTag} Stripped ${matches.length} tool schema blocks from response (${iterationContent.length} → ${stripped.length} chars)`);
                 iterationContent = stripped;
+              }
+            }
+
+            // Prompt echo guard (lib/prompt-echo.ts): a reply that is the app's context
+            // block, rules or tool list copied out is not a reply (Genesis's 5:40 PM
+            // check-in, 2026-12-06: 14,385 characters of it saved and sent to Signal).
+            // Dropped whole; asked once for her real message when it was to be the last word.
+            if (iterationContent.trim().length >= 120) {
+              promptEchoLines ??= promptLines(currentMessages);
+              const echoed = promptEcho(iterationContent, promptEchoLines);
+              if (echoed.echo) {
+                console.log(`   🪞 ${choomTag} Reply copied the app's own prompt (${echoed.copied} lines, ${iterationContent.length} chars) — dropped${bufferForDedup ? '' : ' (it had streamed already)'}`);
+                iterationContent = '';
+                if (toolCalls.length === 0 && !quietRoundActive && !promptEchoNudged && iteration < maxIterations - 1) {
+                  promptEchoNudged = true;
+                  currentMessages.push({ role: 'user', content: PROMPT_ECHO_NOTE });
+                  continue;
+                }
               }
             }
 
