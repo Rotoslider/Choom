@@ -108,6 +108,13 @@ Forge in their own Pythons.
    - the hand, eye and lip checks;
    - `~/Videos/Glass shows/Genesis - <title>.mp4`, the lyrics `.srt` and a YouTube description.
 
+**Start pictures.** Her eyes, pose and framing follow the start picture for the whole song, so songs in the same
+stage outfit would all look alike (Donny, Dec 9). `variations.py` makes Klein edits of the outfit's full-size
+lounge picture, each changing one thing. Her left hand stays on the stand and her eyes open, and her face stays
+calm (a smiling start picture keeps her smiling through the song). Klein couldn't put one hand on her hip: it
+put both there every time. The kept set lives in `songs/pictures/<outfit>/set.json`. For the velvet gown it has
+four pictures: original, turn, hair and bluelight. `job.py new <id>` takes the one used least.
+
 `approve` makes the glass clip (816x1088, 24 fps, soft edges), her cut-out and depth relief
 (`make_song.py`). It adds the clip to her Studio project with its name in her closet, then relaunches the
 glass when it's quiet.

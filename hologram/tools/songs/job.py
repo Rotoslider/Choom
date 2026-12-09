@@ -2,6 +2,7 @@
 """One song for the glass, from the song list to a finished, checked video for Donny's morning review (Dec 2026).
 What each stage does and why is in README.md; this runs them in order, each picking up where it stopped.
 
+    job.py new <song id> [--outfit velvet]      (her least-used start picture for that outfit, songs/pictures/<outfit>/)
     job.py new <song id> --picture START.png --wearing "a midnight blue velvet off-the-shoulder gown with long sleeves"
     job.py run <song id> [--only STAGE] [--test SECONDS]
     job.py status <song id>
@@ -539,6 +540,7 @@ def main():
     ap.add_argument("cmd", choices=["new", "run", "status", "approve"])
     ap.add_argument("sid")
     ap.add_argument("--picture")
+    ap.add_argument("--outfit", default="velvet")
     ap.add_argument("--wearing")
     ap.add_argument("--only")
     ap.add_argument("--test")
@@ -551,7 +553,21 @@ def main():
             sys.exit(f"{e['title']} isn't on her list: {e['why']}")
         job.dir.mkdir(parents=True, exist_ok=True)
         pic = job.p("start.png")
-        shutil.copy(a.picture, pic)
+        wearing = a.wearing
+        if a.picture:
+            shutil.copy(a.picture, pic)
+        else:
+            # Her start pictures for this stage outfit (songs/pictures/<outfit>/set.json): the one used least, so songs in
+            # the same outfit don't all look alike (Donny, Dec 9).
+            sdir = SONGS / "pictures" / a.outfit
+            st = json.loads((sdir / "set.json").read_text())
+            name = min(st["pictures"], key=lambda n: (len(st["used"].get(n, [])), list(st["pictures"]).index(n)))
+            shutil.copy(sdir / st["pictures"][name], pic)
+            if not a.test:
+                st["used"].setdefault(name, []).append(a.sid)
+                (sdir / "set.json").write_text(json.dumps(st, indent=1))
+            wearing = wearing or st["wearing"]
+            job.log(f"start picture: {a.outfit} / {name}")
         if a.test:  # a test starts a second before her first sung word
             words = (SONGS / "catalog_voices" / f"{a.sid}.wav")
             import librosa
@@ -559,7 +575,7 @@ def main():
             lv = np.array([rms(y[i:i + 1600]) for i in range(0, len(y), 1600)])
             sung = np.convolve(lv > np.percentile(lv, 95) * 0.35, np.ones(20) / 20, "valid") > 0.6
             e = {**e, "first_sung": float(np.argmax(sung) * 0.1)}
-        job.s = {"sid": a.sid, "song": e, "picture": str(pic), "wearing": a.wearing, "test": a.test, "created": time.strftime("%Y-%m-%d %H:%M")}
+        job.s = {"sid": a.sid, "song": e, "picture": str(pic), "wearing": wearing, "test": a.test, "created": time.strftime("%Y-%m-%d %H:%M")}
         job.save()
         return job.log("new job:", e["title"], "->", job.dir)
     if a.cmd == "status":
