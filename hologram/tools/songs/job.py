@@ -126,6 +126,20 @@ def gate(x, db=-45, block=0.05):
     return x * np.repeat(g, blk)[:len(x)]
 
 
+def follow(her, his, slack_db=3.0, floor_db=-50.0, step=0.02):
+    """Her converted voice is never louder than his lead at that moment (plus a little slack), and goes silent where
+    he is silent. Between his lines there is only his reverb tail (and a little band bleed), and the converter
+    sings into it: in the first test (Then You Left, Dec 9) it rose 14 dB over his tail and bent an octave, an
+    extra sound "like a whammy bar" between his lines."""
+    n = int(step * SR)
+    fr = lambda x: np.array([rms(x[i:i + n]) for i in range(0, len(x), n)])  # noqa: E731
+    eh, es = fr(her), fr(his)
+    g = np.minimum(1.0, es * 10 ** (slack_db / 20) / np.maximum(eh, 1e-9))
+    g[20 * np.log10(es + 1e-12) < floor_db] = 0.0
+    g = np.minimum(g, np.convolve(g, np.ones(3) / 3, mode="same"))  # close quickly, open over a few steps
+    return her * np.interp(np.arange(len(her)), np.arange(len(g)) * n + n / 2, g)
+
+
 def clearer(x, mix):
     """Donny's "clearer mix" (Dec 9): a lift where consonants live, gentle compression, and a short reverb."""
     from scipy.signal import butter, fftconvolve, sosfilt
@@ -171,6 +185,7 @@ def stage_audio(job):
     conv = np.pad(conv, (0, max(0, len(lead) - len(conv))))[:len(lead)]
     sung = np.abs(lead) > 0.02
     her = conv * (rms(lead[sung]) / max(1e-9, rms(conv[sung]))) if sung.any() else conv
+    her = follow(her, lead)
     write(job.p("her_lead.wav"), her)
     lead_mix = clearer(her, voice["mix"]) * 10 ** (voice["mix"]["lead_gain_db"] / 20)
     mix = band + back + lead_mix[:, None]
