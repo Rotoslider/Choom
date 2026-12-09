@@ -78,6 +78,43 @@ vocals again. On Dec 9, of Velvet Voice's 211:
 - 4 are duets, for later. Duets are for later: LongCat 1.6 can drive two
 people in one frame from two voice tracks (`speakers_locations`), and Wan2GP can split two singers.
 
+## The overnight job (job.py, Dec 9)
+
+One song from the list to a finished, checked video for Donny's morning review, in stages that pick up
+where they stopped (state in `songs/<id>/job.json`, log in `job.log`). Run with `hologram/.venv-songs`
+(OpenCV, MediaPipe, SciPy, soundfile, librosa). It calls Wan2GP, Seed-VC, Whisper (the tower's venv) and
+Forge in their own Pythons.
+
+    .venv-songs/bin/python tools/songs/job.py new <id> --picture START.png --wearing "a midnight blue velvet off-the-shoulder gown with long sleeves"
+    setsid nohup .venv-songs/bin/python tools/songs/job.py run <id> > /dev/null 2>&1 &
+    .venv-songs/bin/python tools/songs/job.py status <id>
+    .venv-songs/bin/python tools/songs/job.py approve <id>      # after his review: onto the glass
+
+1. **audio:** her lead, separated and taken from the centre of the stereo vocals (backing singers are
+   spread wide), converted to her voice (Seed-VC take E; a man's song an octave up). It goes over the band
+   and the backing singers in the clearer mix. Her unprocessed voice, gated, is the drive track for her
+   lips.
+2. **words:** Whisper large-v3 word timings, from the original lead (clearer words, the same timing).
+3. **lines:** `lines.py` writes one line per window by the rules from "Just The Echo"; ~90-s pieces
+   overlapping 3.6 s.
+4. **render:** every window its own seed (`run_wgp.py`), a warm-up job first, each piece's voice 0.2 s past
+   its video. A piece with specks or black frames is rendered again with a new seed (twice at most).
+5. **hands:** the hand counter on every piece. A third hand gets a patch from the piece's own frame, from
+   two seconds before to three after, re-rolled once if needed.
+6. **join:** `joins.py` places every join where the takes agree over the whole dissolve, with the sliding
+   blend, face-lined where her head sits differently.
+7. **finish:**
+   - the candle flicker;
+   - the hand, eye and lip checks;
+   - `~/Videos/Glass shows/Genesis - <title>.mp4`, the lyrics `.srt` and a YouTube description.
+
+`approve` makes the glass clip (816x1088, 24 fps, soft edges), her cut-out and depth relief
+(`make_song.py`). It adds the clip to her Studio project with its name in her closet, then relaunches the
+glass when it's quiet.
+
+`--test SECONDS` runs the whole chain on that many seconds from her first sung line, in short pieces, to
+`songs/<id>_test` and `Genesis - <title> (test).mp4`.
+
 ## Where this is going (not built yet)
 
 - **Her pick:** she picks a song from the list (by its description and first lines) and a stage outfit.

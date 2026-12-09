@@ -27,6 +27,7 @@ portraits/*/alive.json.lock
 portraits/*/alive_depth_*.npy
 telemetry.log.1
 .venv-ears/
+.venv-songs/
 ears.log
 eyes.log
 # Glass Studio's log
