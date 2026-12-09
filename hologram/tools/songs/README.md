@@ -114,5 +114,19 @@ voice), melody kept.
 A man's song goes up 12 semitones. Tested on "Then You Left": 99.6% of her sung moments land within a
 semitone of his melody an octave up.
 
-A song converts in under a minute. The final mix is her converted lead with a little reverb, over the
-band.
+A song converts in under a minute. The mix that came out clear ("Then You Left, clearer mix", Dec 9) puts
+her converted lead over the band:
+- a +4 dB lift from 2 to 6 kHz, where consonants live;
+- gentle compression;
+- her lead 2 dB above the original lead's level;
+- only a short reverb (0.7 s, 7% wet). The first mix's long reverb made her words muddy.
+
+The recipe is in `songs/voice/genesis.json` too. Even so, Whisper misses about twice as many of her words
+as the original singer's (13% against 6% in the full mix).
+
+A gravelly lead doesn't work: "That's My Kind of Night" came out strained in her voice, even though its
+description says "smooth lounge blues". The song list measures how rough each voice is (`--grit`: pYIN
+voicing and spectral flatness over the loud stretches):
+- under 0.2 is set aside;
+- under 0.3 is kept and marked "a bit gritty, worth a listen";
+- songs Donny has scratched by ear go in `songs/skip.json`.

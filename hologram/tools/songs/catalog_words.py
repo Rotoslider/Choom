@@ -47,7 +47,10 @@ def write_md(catalog):
     out = ["# Songs for the glass", "", f"{len(fit)} of {len(catalog)} songs fit (one singer, 2 to 10 minutes). "
            "Made by tools/songs/catalog_scan.py and catalog_words.py. She sings them in her own voice, a man's song an octave up.", "", "## Songs that fit", ""]
     for e in fit:
-        octave = " *(a man's song: she sings it an octave up)*" if "octave" in (e.get("by") or "") else ""
+        by = e.get("by") or ""
+        notes = (["a man's song: she sings it an octave up"] if "octave" in by else []) + (["a bit gritty, worth a listen"] if "gritty" in by else []) \
+            + (["decided by pitch only, worth a listen"] if by.startswith("pitch only") else [])
+        octave = f" *({'; '.join(notes)})*" if notes else ""
         out.append(f"- **{e['title']}** ({int(e['seconds'] // 60)}:{int(e['seconds'] % 60):02d}){octave}: {e.get('about') or ''}")
         if e.get("words"):
             out.append(f"  - \"{' / '.join(e['words'])}\"")

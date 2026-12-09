@@ -13,6 +13,8 @@ Writes <workspace>/songs/catalog.json, one entry per song, and skips songs alrea
 new songs arrive). Run with Wan2GP's Python from its app folder:
     cd ~/pinokio/api/wan2gp/app && venv/bin/python <hologram>/tools/songs/catalog_scan.py "~/Music/YouTube_Music/Velvet Voice" [--limit N]
     ... catalog_scan.py --reclassify   (decide every song again from what is stored, after a rule changes)
+    ... catalog_scan.py --grit         (measure how rough each kept voice is, then decide them all again)
+Songs Donny has heard and scratched go in songs/skip.json ({id: why}).
 """
 import json
 import os
@@ -70,8 +72,14 @@ def said(entry):
     return "man" if male else "woman" if female else None
 
 
-def verdict(entry):
+SKIP = SONGS / "skip.json"  # {song id: why}: songs Donny has heard and taken off her list
+
+
+def verdict(entry, skip=None):
     """fit, why and how it was decided, from its length, name, description and voice."""
+    skip = skip if skip is not None else (json.loads(SKIP.read_text()) if SKIP.exists() else {})
+    if entry.get("id") in skip:
+        return False, skip[entry["id"]], "Donny"
     if entry["seconds"] > MAX_S:
         return False, "too long: a mix, collection or album", "length"
     if entry["seconds"] < MIN_S:
@@ -81,7 +89,13 @@ def verdict(entry):
     who = said(entry)
     if who == "duet":
         return False, "a duet (for later)", "description"
+    pitched = entry.get("pitched")
+    if pitched is not None and pitched < 0.2:
+        return False, "a gravelly voice: hers comes out strained in it", "voice roughness"
+    rough = pitched is not None and pitched < 0.3
     if who == "man":
+        if rough:
+            return True, "", "description: a man sings it, she sings it an octave up (a bit gritty, worth a listen)"
         # Sung in her own voice a man's song is fine: his melody an octave up keeps every note in the band's key
         # (Then You Left, Dec 9: 99.6% of sung moments within a semitone). His words may be a man's, so she checks
         # the first lines before she picks it.
@@ -89,7 +103,7 @@ def verdict(entry):
     if entry.get("voice") == "instrumental":
         return False, "hardly any voice", "voice"
     if who == "woman":
-        return True, "", "description"
+        return True, "", "description (a bit gritty, worth a listen)" if rough else "description"
     if entry.get("voice") == "woman":
         return True, "", "pitch only (worth a listen)"
     if entry.get("voice") == "man":
@@ -112,6 +126,20 @@ def voice_of(vocals_path):
     return y, sung, float(np.median(f)), float((f < LOW_HZ).mean())
 
 
+def grit(vocals_path):
+    """How rough the voice is, as (pitched, noisy): pYIN's mean voicing probability and the median spectral
+    flatness over the loudest stretches of the first 150 s. A gravelly voice is poorly pitched and noisy, and
+    her converted voice copies the rasp: That's My Kind of Night (pitched 0.15) came out strained, Then You
+    Left (0.53) clean (Dec 9). Women's songs measured 0.41 to 0.66."""
+    y, sr = librosa.load(vocals_path, sr=16000, duration=150)
+    _, _, prob = librosa.pyin(y, fmin=65, fmax=800, sr=sr, frame_length=2048, hop_length=320)
+    rms = librosa.feature.rms(y=y, frame_length=2048, hop_length=320)[0]
+    n = min(len(rms), len(prob))
+    loud = rms[:n] > np.percentile(rms, 70)
+    flat = librosa.feature.spectral_flatness(y=y, n_fft=2048, hop_length=320)[0][:n]
+    return round(float(np.nanmean(prob[:n][loud])), 3), round(float(np.median(flat[loud])), 4)
+
+
 def kind(sung, median, low):
     if median is None or sung < 0.12:
         return "instrumental"
@@ -124,13 +152,26 @@ def kind(sung, median, low):
 
 def reclassify(catalog):
     """Decide every song again from what's stored (after a rule changes), reading its description afresh."""
-    for e in catalog.values():
+    for k, e in catalog.items():
+        e["id"] = k
         _, info = tags(Path(e["folder"]) / e["file"])
         e.update(text=info["text"])
         e["fit"], e["why"], e["by"] = verdict(e)
 
 
 def main():
+    if sys.argv[1:] == ["--grit"]:
+        # The roughness of every song that has its voice kept, then decide them all again.
+        catalog = json.loads(CATALOG.read_text())
+        todo = [k for k, e in catalog.items() if "pitched" not in e and (VOICES / f"{k}.wav").exists()]
+        for n, k in enumerate(todo):
+            catalog[k]["pitched"], catalog[k]["noisy"] = grit(VOICES / f"{k}.wav")
+            print(f"[{n + 1}/{len(todo)}] {catalog[k]['title'][:40]:40s} pitched {catalog[k]['pitched']}  noisy {catalog[k]['noisy']}", flush=True)
+            if n % 10 == 9 or n == len(todo) - 1:
+                CATALOG.write_text(json.dumps(catalog, indent=1, ensure_ascii=False))
+        reclassify(catalog)
+        CATALOG.write_text(json.dumps(catalog, indent=1, ensure_ascii=False))
+        return print(f"{sum(e['fit'] for e in catalog.values())} of {len(catalog)} fit")
     if sys.argv[1:] == ["--reclassify"]:
         catalog = json.loads(CATALOG.read_text())
         reclassify(catalog)
@@ -150,12 +191,13 @@ def main():
         sid = song_id(info["title"])
         while sid in catalog and catalog[sid]["file"] != path.name:
             sid += "_"
-        entry = {"file": path.name, "folder": str(folder), "seconds": round(seconds, 1), **info}
+        entry = {"id": sid, "file": path.name, "folder": str(folder), "seconds": round(seconds, 1), **info}
         if verdict(entry)[2] not in ("length", "name") and said(entry) not in ("duet", "man"):
             tmp = VOICES / f"{sid}_vocals.wav"
             extract_vocals.get_vocals(str(path), str(tmp))
             y, sung, median, low = voice_of(tmp)
             sf.write(str(VOICES / f"{sid}.wav"), y, 16000, subtype="PCM_16")  # for catalog_words.py
+            entry["pitched"], entry["noisy"] = grit(VOICES / f"{sid}.wav")
             tmp.unlink()
             who = kind(sung, median, low)
             entry.update(voice=who, sung=round(sung, 3), pitch_hz=round(median, 1) if median else None,
