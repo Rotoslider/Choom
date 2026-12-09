@@ -44,10 +44,11 @@ def first_lines(model, wav, seconds=45, lines=4):
 
 def write_md(catalog):
     fit = sorted((e for e in catalog.values() if e.get("fit")), key=lambda e: e["title"].lower())
-    out = ["# Songs for the glass", "", f"{len(fit)} of {len(catalog)} songs fit (a woman sings, 2 to 10 minutes). "
-           "Made by tools/songs/catalog_scan.py and catalog_words.py.", "", "## Songs that fit", ""]
+    out = ["# Songs for the glass", "", f"{len(fit)} of {len(catalog)} songs fit (one singer, 2 to 10 minutes). "
+           "Made by tools/songs/catalog_scan.py and catalog_words.py. She sings them in her own voice, a man's song an octave up.", "", "## Songs that fit", ""]
     for e in fit:
-        out.append(f"- **{e['title']}** ({int(e['seconds'] // 60)}:{int(e['seconds'] % 60):02d}): {e.get('about') or ''}")
+        octave = " *(a man's song: she sings it an octave up)*" if "octave" in (e.get("by") or "") else ""
+        out.append(f"- **{e['title']}** ({int(e['seconds'] // 60)}:{int(e['seconds'] % 60):02d}){octave}: {e.get('about') or ''}")
         if e.get("words"):
             out.append(f"  - \"{' / '.join(e['words'])}\"")
     out += ["", "## Set aside", ""]

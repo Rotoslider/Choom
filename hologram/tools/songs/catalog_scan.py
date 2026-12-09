@@ -82,13 +82,18 @@ def verdict(entry):
     if who == "duet":
         return False, "a duet (for later)", "description"
     if who == "man":
-        return False, "a man sings it", "description"
+        # Sung in her own voice a man's song is fine: his melody an octave up keeps every note in the band's key
+        # (Then You Left, Dec 9: 99.6% of sung moments within a semitone). His words may be a man's, so she checks
+        # the first lines before she picks it.
+        return True, "", "description: a man sings it, she sings it an octave up"
     if entry.get("voice") == "instrumental":
         return False, "hardly any voice", "voice"
     if who == "woman":
         return True, "", "description"
     if entry.get("voice") == "woman":
         return True, "", "pitch only (worth a listen)"
+    if entry.get("voice") == "man":
+        return True, "", "pitch only: a man sings it, she sings it an octave up (worth a listen)"
     return False, {"man": "a man sings it (by pitch, worth a listen)",
                    "both (a duet?)": "a man and a woman by pitch: probably a duet (for later, worth a listen)"}.get(entry.get("voice"), "unknown"), "pitch"
 

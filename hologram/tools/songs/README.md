@@ -68,21 +68,27 @@ write `songs/catalog.json` and `songs/catalog.md`:
   listen";
 - the first lines of its lyrics, so a Choom can choose by them.
 
-Mixes, collections and albums (over 10 minutes), instrumentals, songs a man sings and duets are set
-aside, each with the reason. `catalog_scan.py --reclassify` decides every song again after a rule
-changes, without separating the vocals again. On Dec 9, of Velvet Voice's 211:
-- 165 fit (142 by their description, 23 by pitch only);
+Mixes, collections and albums (over 10 minutes), instrumentals and duets are set aside, each with the
+reason. A man's song fits too, because she sings in her own voice (below): his melody an octave up keeps
+every note in the band's key. His words may be a man's, so she checks the first lines before she picks
+it. `catalog_scan.py --reclassify` decides every song again after a rule changes, without separating the
+vocals again. On Dec 9, of Velvet Voice's 211:
+- 179 fit (14 of them a man's songs);
 - 19 are mixes or albums, 9 are instrumentals or nearly so;
-- a man sings 14, and 4 are duets. Duets are for later: LongCat 1.6 can drive two
+- 4 are duets, for later. Duets are for later: LongCat 1.6 can drive two
 people in one frame from two voice tracks (`speakers_locations`), and Wan2GP can split two singers.
 
 ## Where this is going (not built yet)
 
-- **Her pick:** she picks a song from the list (by its description and first lines) and asks for a stage
-  outfit.
-- **Outfit drafts:** Glass Studio makes three drafts of her at the lounge microphone, Donny picks one, and
-  the eyes-open edit follows by itself.
+- **Her pick:** she picks a song from the list (by its description and first lines) and a stage outfit.
+- **Outfit drafts:**
+  - an outfit she doesn't have yet: Glass Studio makes three drafts of her at the lounge microphone, and
+    Donny picks one (his only step before the morning);
+  - an outfit already in her closet: the drafts are checked and picked by themselves.
+
+  The eyes-open edit follows either way.
 - **The overnight job does the rest:**
+  - her voice for the song (below);
   - steps 2 to 9;
   - movement lines written from the lyrics by the rules above;
   - the hand and speck checks with automatic patches;
@@ -90,12 +96,23 @@ people in one frame from two voice tracks (`speakers_locations`), and Wan2GP can
 - **His review:** Donny watches it in the morning, then it goes on the glass or gets a patch night.
 - **Not caught by any check yet:** a white puff like the one at 1:35.
 
-## Her own voice (a test, Dec 9)
+## Her own voice (Dec 9)
 
-Seed-VC (`~/projects/seed-vc`, its own venv, torch 2.10 cu130; its `inference.py` saves with soundfile
-here, because torchaudio 2.10 wants TorchCodec to save) converts a singer's separated vocals into another
-voice, keeping the melody, from a short sample. It was tried on 30 s of the first verse with a sample of
-her voice as the glass plays it (`/speak`), varying the diffusion steps (50, 100) and the guidance (0.5,
-0.7, 1.0). The melody holds (92% of sung moments within a semitone), but Donny hears a warble and only
-hints of her voice. Next to try: fine-tuning Seed-VC on a few minutes of her voice, or RVC. Results are
-in the "Shows on the Glass" doc. Home use only until her voice is one of her own.
+Seed-VC (`~/projects/seed-vc`, its own venv, torch 2.10 cu130) converts a singer's separated vocals into
+another voice, keeping the melody, from a short sample. Its `inference.py` saves with soundfile here,
+because torchaudio 2.10 wants TorchCodec to save.
+
+The sample is 29 s of her voice as the glass plays it (`/speak`), in `songs/voice/genesis_reference.wav`.
+Five takes of the first verse of "Just The Echo":
+- **A:** her original voice sample. A warble, and only hints of her.
+- **B to E:** her glass voice as the sample, varying the diffusion steps (50, 100) and the guidance (0.5,
+  0.7, 1.0). Donny found C and E close and both good.
+
+E is the setting kept (`songs/voice/genesis.json`): 100 steps, guidance 1.0 (the strongest pull toward her
+voice), melody kept.
+
+A man's song goes up 12 semitones. Tested on "Then You Left": 99.6% of her sung moments land within a
+semitone of his melody an octave up.
+
+A song converts in under a minute. The final mix is her converted lead with a little reverb, over the
+band.
