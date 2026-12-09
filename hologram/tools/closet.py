@@ -346,6 +346,20 @@ def moves(cid, alive, closet):
     return out
 
 
+def songs(cid, alive):
+    """{word: [clip sources]}: the songs she sings on the glass (the lounge shows, Dec 2026), clips named
+    <choom>_song_<word>. Each is a whole show: the lounge fades in and she sings the whole song with its
+    music, then comes back (living.js). Their names and what they are come from the Studio's names for
+    moves (studio/moves.json: justtheecho is "Just The Echo")."""
+    out = {}
+    for c in alive.get("clips", []):
+        if "song" in (c.get("moods") or []) and not c.get("bad"):
+            word = move_word(cid, c.get("source", ""))
+            if word:
+                out.setdefault(word, []).append(c["source"])
+    return out
+
+
 def quiet_moments(cid, alive, taken=()):
     """{word: [clip sources]}: her quiet close-up moments, the small things the glass plays by itself
     between her words (a push of her glasses, a touch of her hair, a daydream, a glance aside). They were

@@ -46,6 +46,18 @@ happening in the Choom app: listening, thinking, using tools, changing clothes, 
   talk to her), then gets up and comes back.
 - **Walking on and off.** On a screensaver turn the one leaving walks off (or vanishes) and the next
   walks on (or appears), for Chooms who have those clips.
+- **Songs (the lounge shows).** Genesis can sing a whole song on the glass, with its music: so far
+  "Just The Echo" (4:22).
+  - Ask her to sing it, or she picks it herself (glass_move "sing Just The Echo", or "sing me a song").
+    Her closet lists her songs under "your songs".
+  - At her next quiet moment she vanishes, the lounge fades in, and she sings to the song's own sound,
+    which plays from the glass page like her voice. Then it fades out and she appears again.
+  - A song holds her turn on the glass until it ends.
+  - Anything she says stops it with a quick fade, so "OK Genesis, stop the music" works. The Mute
+    button silences it.
+  - Volume: `songVolume` in glass-settings.json (default 0.9).
+  - How a song is made: the "Shows on the Glass" doc. A song clip is named `<choom>_song_<title>.mp4`
+    and is built with tools/make_song.py, not by a Studio build (see the notes at the top of that file).
 - **Their own choices.** The Chooms can ask the glass for a move or for clothes from their closet,
   their usual clothes included ("my cream blouse"). Clothes she picks take priority: day clothes until
   the 10 pm night clothes, anything later until she sleeps. An outfit she chooses that has its own

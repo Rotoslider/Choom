@@ -218,6 +218,11 @@ def clip_role(cid, src, home=None):
             return ["listen", "talk"], pose, pose
         return (["idle", "talk", "think", "listen"] if action == stem or re.fullmatch(stem + r"\d+", action)
                 else ["idle"]), pose, pose
+    if kind == "song" and not outfit:
+        # A song (the lounge shows, Dec 2026): <choom>_song_<title>, the whole song in one clip, from the
+        # empty glass and back to it. It fades in from black with its own sound and out again; the glass
+        # plays it only when she asks (glass_move), never as a quiet moment or a way back on (living.js).
+        return ["song"], "gone", "gone"
     moods, start, end = ROLES.get(action) or KINDS.get(kind) or ROLES["base"]
     if action in ("fallasleep", "fallasleep2", "wake", "wake2") and home != "main":
         start, end = [home if pose == "main" else pose for pose in (start, end)]

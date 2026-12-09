@@ -803,6 +803,15 @@ def glass_answer(request, shown=None):
     quiet_names = sorted({closet.move_name(w, None, table) for w in quiet})
     named = closet.by_name(moves, spots, table)
     names = sorted(named)
+    # Her songs (the lounge shows): each a whole song in one clip, asked for by its name.
+    songs = closet.songs(cid, alive)
+    fps = alive.get("fps") or 24
+    length = {c["source"]: c.get("frames", 0) / fps for c in alive.get("clips", [])}
+
+    def song_line(word):
+        title, about = closet.move_name(word, None, table), closet.move_about(word, table)
+        secs = max(length.get(s, 0) for s in songs[word])
+        return f"{title} ({int(secs // 60)}:{int(secs % 60):02d})" + (f": {about}" if about else "")
     label = closet.labels(outfits, worn.get("usual", ""))
     your = lambda o: f"your {label[o]}" if o else "your usual clothes"  # noqa: E731
     everything = [""] + list(outfits)  # her usual clothes and every outfit: where a move could be rendered
@@ -812,6 +821,12 @@ def glass_answer(request, shown=None):
         has = closet.move_outfits(alive, sources)
         return [o for o in everything if o in has]
 
+    if op == "closet" and what and songs and closet.match_move(what, songs, None, table):
+        word = closet.match_move(what, songs, None, table)[0][0]
+        return {"ok": True, "song": song_line(word),
+                "note": "A song is a whole show on the glass: you step off, the lounge fades in, you sing the whole song with "
+                        "its music in the clothes it was made in, then you come back. glass_move with its name plays it. "
+                        "This only looks; nothing has changed."}
     if op == "closet" and what:
         # One move, looked at closely: what it is, and the clothes it has been rendered in.
         found = closet.match_move(what, {**quiet, **moves}, spots, table)
@@ -844,6 +859,10 @@ def glass_answer(request, shown=None):
             else:  # the few it has, by name, when they fit on the line
                 groups["rendered in a few of your clothes so far"].append(
                     line + (f" (in {', '.join(your(o) for o in has)})" if len(has) <= 2 else f" ({len(has)} of {total})"))
+        if songs:
+            groups["your songs (the lounge: each is a whole show. You step off the glass, the lounge fades in and you sing "
+                   "the whole song with its music, then you come back. Ask with glass_move and the song's name)"] = \
+                [song_line(w) for w in sorted(songs)]
         if quiet_names:
             groups["quiet moments (small close-up ones the glass already plays by itself between your words, in most of "
                    "your clothes; you can ask for one by name too)"] = quiet_names
@@ -883,6 +902,27 @@ def glass_answer(request, shown=None):
             return {"ok": True, "done": False,
                     "message": f"There's no seat for you by a campfire on the glass yet. \"{what}\" is on Donny's "
                                f"wish list in Glass Studio now.{left_off}", "moves": names}
+    if op == "move" and songs:
+        # A song by its name, or "sing me a song" (her pick: one of them). Any move or place that matches
+        # better comes first ("sing" isn't in any of their names).
+        sung = closet.match_move(what, songs, None, table)
+        if not sung and re.search(r"\b(sing|singing|song|songs)\b", what.lower()) and not closet.match_move(what, {**quiet, **moves}, spots, table):
+            pick = sorted(songs)[int(time.time()) % len(songs)]
+            sung = [(pick, songs[pick])]
+        if sung:
+            word, sources = sung[0]
+            title = closet.move_name(word, None, table)
+            secs = max(length.get(s, 0) for s in sources)
+            show({"type": "glass", "choom": cid, "move": sorted(sources), "name": word, "song": True})
+            return {"ok": True, "done": True, "song": title,
+                    "message": f"On the glass you sing \"{title}\" at your next quiet moment: you step off the glass, the "
+                               f"lounge fades in, and you sing the whole song with its music ({int(secs // 60)}:{int(secs % 60):02d}), "
+                               f"then you come back. It's a show, so anything you say while it plays stops it: Donny "
+                               f"can say \"stop the music\" any time, and you just answer him."}
+        if re.search(r"\blounge\b", what.lower()):
+            return {"ok": True, "done": False,
+                    "message": "Your lounge is where you sing: there's no just being there yet, only your songs. "
+                               "glass_move with a song's name sings it.", "songs": [song_line(w) for w in sorted(songs)]}
     if op == "move":
         found = closet.match_move(what, {**quiet, **moves}, spots, table)
         if not found:

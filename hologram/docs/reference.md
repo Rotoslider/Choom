@@ -267,6 +267,7 @@ named by kind, `<kind>_<what she does>` (`KINDS`):
 | `<place>`, `<place>_…`, `<place>listen` | at one of her places: her loop there (she can talk in it), quiet moments, listening | the place |
 | `to_<place>[_…]`, `from_<place>[_…]` | getting there (sitting down from her full body) and back up (mood `go`) | full to the place, and back |
 | `walkoff`, `walkon`, `vanish`, `appear` (`…_<what>`, `…2`) | off the glass and back on (mood `go`) | full or her home pose to `gone`, and back |
+| `song_<title>` | a whole song with its own sound (mood `song`; built with tools/make_song.py, not a Studio build) | `gone` to `gone` |
 
 An outfit prefix puts any clip in other clothes, in poses of their own:
 - `evening-relaxed` plays in `relaxed@evening`.
@@ -324,6 +325,19 @@ and asking for the place again while she's there makes the stay longer. Her atom
 there (they're sized for her close-up), no full-body cuts come from there, and clips with the `go` mood
 never play by chance. In the build a place keeps everything lit (the fire, not just her outline) and
 lines up its depth with its own first frame, like a full body.
+
+**Songs.** A song (Genesis's "Just The Echo", Dec 2026) is one clip of a whole song, minutes long,
+from the empty glass back to it, with the song's sound in the video. It plays only when she asks
+(glass_move with its name, or "sing me a song"; server.py matches songs before other moves) and never as
+a way back on the glass. At her next quiet moment she leaves the glass (vanish or walk off, from where she
+is; with neither, a cut), the song plays at its true speed with only its own player unmuted
+(`songVolume`, 0.9), the screensaver leaves her the glass until it ends, and she comes back on. Anything
+she says stops it: the page can't seek in a clip (the server sends files whole), so the music fades and
+the picture fades to dark over 1.2 s, and the song counts as played out. Mute silences it. In the build
+(tools/make_song.py, frame by frame, because make_alive.py holds a whole clip in memory) her U2-Net
+cut-out is kept whole (her dark gown) together with everything lit around her (the lounge), and its depth
+is lined up with a picture 2.5 s in and mapped onto her main clip's range. make_alive.py keeps a song's
+entry as it is and never builds one.
 
 **Walking off and on.** On a screensaver turn the one on the glass walks off (from her full body, after
 a cut) or vanishes (from her waist-up look), if she has such a clip from where she is. The turn passes

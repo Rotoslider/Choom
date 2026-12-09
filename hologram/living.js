@@ -1095,6 +1095,50 @@ const WAKING_POSES = new Set(['main', 'relaxed']);
 // body (to_campfire), stays a while and gets up again (from_campfire); see nextClip. "gone" is the
 // empty glass: on a quiet turn the one leaving walks off into it and the next walks on from it.
 const POSES = new Set(['main', 'relaxed', 'full', 'asleep', 'gone']);
+// Her songs (the lounge shows, Dec 2026): a whole song in one clip, from the empty glass back to it
+// (<choom>_song_<title>: the lounge fades in, she sings to the song's own sound, it fades out). It plays
+// only when asked (glass_move), never as a way back on: she leaves the glass first (vanishing, or
+// walking off), the song plays at its true speed with its sound (only a song's player is ever heard),
+// she holds the glass until it ends, and she comes back on. It fades out early if she starts to speak
+// ("OK Genesis, stop the music"); the Mute button silences it.
+const isSong = (c) => Boolean(c) && clipMoods(c).includes('song');
+const SONG_VOLUME = setting('songVolume', 0.9);
+const songWanted = (p) => (p.moveWanted && performance.now() <= p.moveWanted.until
+  ? p.alive.clips.findIndex((c) => !c.bad && p.moveWanted.sources.has(c.source) && isSong(c)) : -1);
+function songPlaying(p) {
+  const a = p?.players?.[p.active];
+  return Boolean(p?.alive && a && a.clip >= 0 && isSong(p.alive.clips[a.clip]) && !a.video.paused && !a.video.ended);
+}
+function songSound(p, pl) {
+  const song = pl.clip >= 0 && isSong(p.alive.clips[pl.clip]);
+  pl.video.muted = !(song && voiceOn);
+  if (song) {
+    pl.video.volume = SONG_VOLUME;
+    pl.video.playbackRate = pl.baseRate = 1;  // the song's own pitch and her lips on it
+  }
+}
+const SONG_STOP_S = 1.2;
+function stopSong(p, why) {
+  if (!songPlaying(p) || p.songStopping) return;
+  const idx = p.active, pl = p.players[idx], v = pl.video, song = pl.clip;
+  p.songStopping = true;
+  post('glass', { choom: p.id, song: p.alive.clips[song].source, stopped: why });
+  // A clip can't be skipped ahead (the glass server sends each file whole, with no byte ranges), so
+  // the song ends where it is: the music fades while the picture fades to dark, then it counts as
+  // played out and she comes back on (the players' ended handler).
+  if (portraits[current] === p) cutFade = { t: 0, shown: false, out: SONG_STOP_S };
+  const t0 = performance.now(), v0 = v.volume;
+  const fade = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / (SONG_STOP_S * 1000));
+    v.volume = v0 * (1 - k);
+    if (k < 1 && pl.clip === song && p.active === idx) return;
+    clearInterval(fade);
+    if (k >= 1 && pl.clip === song && p.active === idx) {
+      v.pause();
+      v.dispatchEvent(new Event('ended'));
+    }
+  }, 50);
+}
 // Her seats at the campfire circle (the group stage after dark; see circleArrange): "circle" faces
 // you across the fire (a middle seat), "circleside" is turned in toward the middle from the right (an
 // end seat; at the left end it's mirrored). Not places: she sits there only while the circle is on.
@@ -1473,7 +1517,13 @@ function nextClip(p, after) {
   // Off the glass (she walked off): back on (walking on, appearing), else a cut to her home loop. While
   // she's leaving for another Choom's turn this waits unplayed (the players' ended handler).
   if (pose === 'gone') {
-    const on = clips.map((c, k) => k).filter((k) => poseFrom(clips[k]) === 'gone');
+    const song = songWanted(p);
+    if (song >= 0) {
+      p.moveWanted = null;
+      (p.moments ||= new Set()).add(song);
+      return song;
+    }
+    const on = clips.map((c, k) => k).filter((k) => poseFrom(clips[k]) === 'gone' && !isSong(clips[k]));
     if (on.length) {
       const k = on[Math.floor(Math.random() * on.length)];
       if (isFull(poseTo(clips[k]))) p.cutFrom = p.alive.home || 'main';
@@ -1623,6 +1673,23 @@ function nextClip(p, after) {
   // side of a pose change in these clothes. A move she has only in other clothes doesn't play (it was
   // a cut into another outfit; server.py tells her it's a wish).
   if (p.moveWanted && performance.now() > p.moveWanted.until) p.moveWanted = null;
+  if (free && songWanted(p) >= 0) {
+    // A song: she leaves the glass first (vanishing, or walking off from her whole figure), and the song
+    // follows from the empty glass (above). With no way off from here, a cut straight to it.
+    const off = clips.map((c, k) => k).filter((k) => !clips[k].bad && poseTo(clips[k]) === 'gone' && !isSong(clips[k]) &&
+                                                      (poseFrom(clips[k]) === pose || poseFrom(clips[k]) === fullOf(pose)));
+    if (off.length) {
+      const here = off.filter((k) => poseFrom(clips[k]) === pose);
+      const k = (here.length ? here : off)[Math.floor(Math.random() * (here.length || off.length))];
+      if (poseFrom(clips[k]) !== pose) p.cutFrom = pose;
+      (p.moments ||= new Set()).add(k);
+      return k;
+    }
+    const song = songWanted(p);
+    p.moveWanted = null;
+    (p.moments ||= new Set()).add(song);
+    return song;
+  }
   if (p.moveWanted && free && isPlace(pose) && clips.some((c) => p.moveWanted.sources.has(c.source) && basePose(poseTo(c)) === basePose(pose))) {
     p.moveWanted = null;  // asked for the place she's at: she stays longer
     if (p.stay) p.stay.until = performance.now() + PLACE_STAY_MS;
@@ -1823,7 +1890,7 @@ const homeLoop = (p) => Math.max(0, p.alive.clips.findIndex((c) => poseFrom(c) =
 // a button, the group stage) she's straight back in her home loop, no waiting for her to walk on.
 function backOn(p, walk) {
   const clips = p.alive.clips, a = p.players[p.active];
-  const on = walk ? clips.map((c, k) => k).filter((k) => poseFrom(clips[k]) === 'gone') : [];
+  const on = walk ? clips.map((c, k) => k).filter((k) => poseFrom(clips[k]) === 'gone' && !isSong(clips[k])) : [];
   const k = on.length ? on[Math.floor(Math.random() * on.length)] : homeLoop(p);
   if (on.length) {
     if (isFull(poseTo(clips[k]))) p.cutFrom = p.alive.home || 'main';
@@ -1832,7 +1899,8 @@ function backOn(p, walk) {
   aliveLoad(p, a, k);
   aliveLoad(p, p.players[1 - p.active], nextClip(p, k));
 }
-const offGlass = (p) => p.players[p.active].clip >= 0 && poseTo(p.alive.clips[p.players[p.active].clip]) === 'gone';
+const offGlass = (p) => p.players[p.active].clip >= 0 && poseTo(p.alive.clips[p.players[p.active].clip]) === 'gone' &&
+                        !isSong(p.alive.clips[p.players[p.active].clip]);
 
 // Her first clip since the page loaded: her base loop in the clothes she has on now (a visit under way,
 // clothes she chose, her night clothes; the wardrobe is kept in this browser profile), else her main
@@ -1936,6 +2004,8 @@ for (const p of portraits) {
       // speed, and between quiet clips the shared picture may rest a moment.
       next.video.playbackRate = 0.94 + Math.random() * 0.12;
       next.baseRate = next.video.playbackRate;
+      songSound(p, next);
+      songSound(p, pl);
       // A clip in another framing (her full-body moves) can't join this picture: a camera cut,
       // her last frame fading out before the next clip starts (and back in on its first frame).
       const isCut = next.clip >= 0 && poseFrom(p.alive.clips[next.clip]) !== poseTo(p.alive.clips[pl.clip]);
@@ -1950,6 +2020,7 @@ for (const p of portraits) {
       next.video.requestVideoFrameCallback(() => {
         p.active = 1 - idx;
         p.aliveFrame = 0;
+        p.songStopping = false;
         p.moments?.delete(pl.clip); // that expression or tool moment has played
         const done = p.alive.clips[pl.clip];
         if (done) noteWorn(p, poseTo(done), done.frames / (p.alive.fps || 24) * 1000); // once per clip played
@@ -3204,6 +3275,7 @@ function play(buffer) {
 async function runSpeech() {
   if (speech.busy) return;
   speech.busy = true;
+  for (const q of portraits) stopSong(q, 'she spoke');
   const epoch = speech.epoch;
   try {
     while (speech.queue.length && epoch === speech.epoch) {
@@ -3283,6 +3355,7 @@ function swapWaiting(p) {
 
 function setVoice(on) {
   voiceOn = on;
+  for (const q of portraits) for (const pl of q.players || []) if (q.alive && pl.clip >= 0 && isSong(q.alive.clips[pl.clip])) pl.video.muted = !on;
   if (!on) stopSpeech();
   sendStatus(); // tell the server right away so the voice hand-off follows without delay
 }
@@ -3424,7 +3497,7 @@ function frame(now) {
   let cutDim = 0;
   if (cutFade) {
     cutFade.t += dt;
-    if (!cutFade.shown) cutDim = Math.min(cutFade.t / CUT_OUT_S, 1);
+    if (!cutFade.shown) cutDim = Math.min(cutFade.t / (cutFade.out || CUT_OUT_S), 1);  // out: a song stopped early fades slower
     else {
       cutFade.inT = (cutFade.inT || 0) + dt;
       cutDim = 1 - Math.min(cutFade.inT / CUT_IN_S, 1);
@@ -3590,6 +3663,7 @@ let turnLength = TURN_MS[0];
 setInterval(() => {
   const now = performance.now();
   const here = portraits[current];
+  if (songPlaying(here)) return;  // a song plays to its end
   // Walking off for a quiet turn: it passes once she's gone (the players' ended handler), or after 30 s
   // if she never got to it.
   if (here.leaving != null) {
@@ -3623,12 +3697,12 @@ setInterval(() => {
 // A quiet turn: the one on the glass walks off (or vanishes) if she can from where she is, and the
 // next walks on (or appears) if she can; either half without the other is a fade. /control
 // {"quietTurn": "genesis"} tries one now.
-const canArrive = (q) => Boolean(q.alive?.clips.some((c) => poseFrom(c) === 'gone'));
+const canArrive = (q) => Boolean(q.alive?.clips.some((c) => poseFrom(c) === 'gone' && !isSong(c)));
 function quietTurn(next) {
   const here = portraits[current];
   const clip = here.alive && here.players[here.active].clip >= 0 ? here.alive.clips[here.players[here.active].clip] : null;
   const pose = clip ? poseTo(clip) : 'main';
-  const canLeave = Boolean(here.alive?.clips.some((c) => poseTo(c) === 'gone' && (poseFrom(c) === pose || poseFrom(c) === fullOf(pose))));
+  const canLeave = Boolean(here.alive?.clips.some((c) => poseTo(c) === 'gone' && !isSong(c) && (poseFrom(c) === pose || poseFrom(c) === fullOf(pose))));
   post('quiet-turn', { from: here.name, to: portraits[next].name, ...(canLeave ? { walkOff: true } : {}),
                        ...(canArrive(portraits[next]) ? { walkOn: true } : {}) });
   if (canLeave) {

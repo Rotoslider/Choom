@@ -672,11 +672,20 @@ def main():
         return bool(before and before.get("built") == expect and (folder / before["file"]).exists())
 
     # How many it encodes, first, so the Studio can show the build's progress (a line per clip follows).
-    print(f"encoding {sum(not unchanged(src) for src in sources)} of {len(sources)} clips", flush=True)
+    song = lambda src: role(src)[0] == ["song"]  # noqa: E731
+    print(f"encoding {sum(not unchanged(src) and not song(src) for src in sources)} of {len(sources)} clips", flush=True)
     for k, src in enumerate(sources):
         name = Path(src).name
         moods, start, end = role(src)
         before = built_before.get(name)
+        if song(src):
+            # A whole song (the lounge shows) won't fit in memory here: tools/make_song.py builds it a frame at a
+            # time and writes its entry, which every build after that keeps as it is.
+            if before and (folder / before["file"]).exists():
+                meta_clips.append({**before, "moods": moods, "from": start, "to": end, "talk": False})
+            else:
+                print(f"  {name} is a song: build it with tools/make_song.py (left out until then)", flush=True)
+            continue
         if unchanged(src):
             # Unchanged since it was last built: keep the video and its mouth track (its role may change).
             meta_clips.append({**before, "moods": moods, "from": start, "to": end, "talk": "talk" in moods})
