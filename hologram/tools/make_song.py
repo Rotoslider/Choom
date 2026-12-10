@@ -17,6 +17,11 @@ Run with Forge Neo's Python from the hologram folder, after make_alive_masks.py 
 It adds the clip to alive.json with the build stamp make_alive.py checks, so later Glass Studio builds
 keep it as it is (make_alive.py never builds a song itself: it keeps the entry, or says to run this).
 The song must also be in her Studio sequence, or the next build leaves it out of alive.json.
+
+Its entry carries a face track too (where her face is, 4 times a second): while she sings, the glass keeps
+Genesis's motes off her face, where they took her teeth for glitter (Dec 10). For a song built before:
+    ~/pinokio/api/forge-neo/app/venv/bin/python tools/make_song.py genesis CLIPS/<song>.mp4 --face-only
+(a minute or so, no GPU). A song without one plays with no motes at all.
 """
 import json
 import os
@@ -33,8 +38,69 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_alive as M  # noqa: E402  (also patches Depth Anything's attention)
 
 
+FACE_EVERY = 6  # frames between looks for her face (4 a second at 24 fps)
+
+
+def face_at(landmarker, bgr):
+    """Her face in one frame: [u, v (texture UV, v up, like the mouth tracks), radius (a share of the
+    frame's height)], or None. A small face (the stool, the piano) is looked for in a square about it."""
+    h, w = bgr.shape[:2]
+    box = (0, 0, w, h)
+    if M.mouth_at(landmarker, bgr) is None:
+        sq = M.face_box(landmarker, bgr)
+        if sq is None:
+            return None
+        box = (sq[0], sq[1], sq[2], sq[2])
+    x0, y0, cw, ch = box
+    lms = landmarker.detect(M.mp.Image(image_format=M.mp.ImageFormat.SRGB, data=np.ascontiguousarray(
+        cv2.cvtColor(bgr[y0:y0 + ch, x0:x0 + cw], cv2.COLOR_BGR2RGB)))).face_landmarks
+    if not lms:
+        return None
+    xs = np.array([x0 + p.x * cw for p in lms[0]])
+    ys = np.array([y0 + p.y * ch for p in lms[0]])
+    r = 0.5 * max(xs.max() - xs.min(), ys.max() - ys.min())
+    return [round((xs.min() + xs.max()) / 2 / w, 4), round(1 - (ys.min() + ys.max()) / 2 / h, 4), round(r / h, 4)]
+
+
+def face_track(src):
+    """Where her face is through a song, every FACE_EVERY frames: the glass keeps Genesis's motes off it
+    (living.js), since they take her teeth for glitter and move them about (Dec 10, Stay Like That).
+    Looks that miss her face take the nearest one found within two seconds, else null."""
+    landmarker = M.vision.FaceLandmarker.create_from_options(
+        M.vision.FaceLandmarkerOptions(base_options=M.BaseOptions(model_asset_path=str(M.MODEL)), num_faces=1))
+    cap, faces, i = cv2.VideoCapture(str(src)), [], 0
+    while True:
+        ok, bgr = cap.read()
+        if not ok:
+            break
+        if i % FACE_EVERY == 0:
+            faces.append(face_at(landmarker, bgr))
+        i += 1
+    reach = int(2 * 24 / FACE_EVERY)
+    known = [k for k, f in enumerate(faces) if f]
+    near = lambda k: min(known, key=lambda j: abs(j - k)) if known else None  # noqa: E731
+    filled = [f or (faces[near(k)] if known and abs(near(k) - k) <= reach else None) for k, f in enumerate(faces)]
+    print(f"  face found in {len(known)}/{len(faces)} looks", flush=True)
+    return filled
+
+
+def add_face(cid, src):
+    """make_song.py <id> CLIPS/<song>.mp4 --face-only: the face track for a song built before it had one."""
+    faces = face_track(src)
+
+    def add(now):
+        for c in now.get("clips", []):
+            if c.get("source") == src.name:
+                c["face"], c["faceEvery"] = faces, FACE_EVERY
+        return now
+    M.write_meta(M.PORTRAITS / cid / "alive.json", add)
+    print(f"added the face track of {src.name} to alive.json", flush=True)
+
+
 def main():
     cid, src = sys.argv[1], Path(sys.argv[2])
+    if "--face-only" in sys.argv:
+        return add_face(cid, src)
     keep_depth = "--keep-depth" in sys.argv
     folder = M.PORTRAITS / cid
     meta = json.loads((folder / "alive.json").read_text())
@@ -149,7 +215,8 @@ def main():
     depth_time = round(depth_file.stat().st_mtime)
     stamp = [round(src.stat().st_mtime), depth_time, round(cut_file.stat().st_mtime)]
     entry = {"file": out.name, "frames": n, "source": src.name, "moods": moods, "from": start, "to": end, "talk": False,
-             "built": [M.BUILD, round(lo, 6), round(hi, 6), round(focus, 6), stamp, main_stamp], "mouth": [], "track": M.TRACK}
+             "built": [M.BUILD, round(lo, 6), round(hi, 6), round(focus, 6), stamp, main_stamp], "mouth": [], "track": M.TRACK,
+             "face": face_track(src), "faceEvery": FACE_EVERY}
 
     def add(now):
         now["clips"] = [c for c in now.get("clips", []) if c.get("source") != src.name] + [entry]

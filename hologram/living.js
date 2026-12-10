@@ -267,6 +267,7 @@ const MOTES_FRAG = /* glsl */ `
     uniform int useMask;
     uniform float time;
     uniform vec2 texSize;
+    uniform vec3 faceZone;  // her face while she sings (u, v, radius as a share of the height); radius 0: none
     varying vec2 vUv;
     ${PACKED_GLSL}
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -294,12 +295,18 @@ const MOTES_FRAG = /* glsl */ `
       // Outside her cut-out none of her is drawn: no motes to work out there.
       if (useMask == 1 && maskAt(maskMap, vUv) < 0.5) { gl_FragColor = vec4(c, 1.0); return; }
       vec3 local = localAt(vUv, cRaw);
-      float speckHere = smoothstep(0.03, 0.22, dot(c - local, W));
+      // Her face keeps still while she sings: the motes take her teeth for glitter and move them about.
+      float away = 1.0;
+      if (faceZone.z > 0.0) {
+        vec2 off = vec2((vUv.x - faceZone.x) * texSize.x / texSize.y, vUv.y - faceZone.y);
+        away = smoothstep(faceZone.z, faceZone.z * 1.5, length(off));
+      }
+      float speckHere = smoothstep(0.03, 0.22, dot(c - local, W)) * away;
       float turn = vnoise(vUv * 7.0) * 12.566 + time * (0.5 + 0.4 * vnoise(vUv * 3.0 + 7.0));
       vec2 at = vUv + 5.0 * vec2(cos(turn), sin(turn)) / texSize;  // where this pixel's mote comes from
       vec3 thereRaw = rawAt(at), there = decoded(thereRaw);
       vec3 detail = there - localAt(at, thereRaw);
-      float speckThere = smoothstep(0.03, 0.22, dot(detail, W));
+      float speckThere = smoothstep(0.03, 0.22, dot(detail, W)) * away;
       float n = hash(floor(at * texSize / 1.5));                  // each mote keeps its own twinkle
       float twinkle = 0.3 + 1.4 * (0.5 + 0.5 * sin(time * (1.5 + 2.5 * n) + n * 6.2831));
       float wave = 0.7 + 0.6 * smoothstep(0.6, 1.0, sin(vUv.y * 14.0 - time * 1.3 + vnoise(vUv * 4.0) * 3.0));
@@ -478,7 +485,7 @@ const LAYER_FRAG = /* glsl */ `
 // picture keeps its own target, the size of its color.
 const motesMaterial = new THREE.ShaderMaterial({
   uniforms: { colorMap: { value: null }, maskMap: { value: null }, useMask: { value: 0 }, packed: { value: 0 },
-    texSize: { value: new THREE.Vector2() }, time: shared.time },
+    texSize: { value: new THREE.Vector2() }, faceZone: { value: new THREE.Vector3() }, time: shared.time },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: MOTES_FRAG,
   depthTest: false,
@@ -505,6 +512,8 @@ function drawMotes() {
     m.useMask.value = u.useMask.value && u.maskMap.value ? 1 : 0;
     m.packed.value = u.packed.value;
     m.texSize.value.copy(u.texSize.value);
+    if (o.material.userData.faceZone) m.faceZone.value.copy(o.material.userData.faceZone);
+    else m.faceZone.value.set(0, 0, 0);
     renderer.setRenderTarget(target);
     renderer.render(motesScene, motesCamera);
     u.motesMap.value = target.texture;
@@ -1120,6 +1129,19 @@ function songSound(p, pl) {
     pl.video.volume = SONG_VOLUME;
     pl.video.playbackRate = pl.baseRate = 1;  // the song's own pitch and her lips on it
   }
+}
+// Her face in the song playing now (its face track, a look every faceEvery frames, made by
+// tools/make_song.py): between two looks it slides from one to the next, unless she moved too far
+// for that (a change of view) and the nearer look holds. A look that missed her keeps the last.
+const songFaceAt = new THREE.Vector3();
+function songFace(p) {
+  const pl = p.players[p.active], c = p.alive.clips[pl.clip];
+  if (!c?.face?.length) return null;
+  const at = (pl.video.currentTime * p.alive.fps) / (c.faceEvery || 6), k = Math.floor(at), f = at - k;
+  const a = c.face[Math.min(k, c.face.length - 1)], b = c.face[Math.min(k + 1, c.face.length - 1)];
+  if (a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < a[2]) songFaceAt.set(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f);
+  else if (a || b) songFaceAt.set(...((f < 0.5 ? a : b) || a || b));
+  return songFaceAt;
 }
 const SONG_STOP_S = 1.2;
 function stopSong(p, why) {
@@ -3497,11 +3519,13 @@ function frame(now) {
   portrait.scale.setScalar(0.94 * (1 + (front.s - 1) * sm));
   frontMaterial.uniforms.bottomFade.value = seated ? 0 : 0.22 * sm;
   frontMaterial.uniforms.flip.value = circle.on ? stage.place[current]?.flip || 0 : 0;
-  // No motes while she sings either: the motes pass takes small bright detail for glitter and moves it
-  // about, and her teeth on an open singing mouth are just that (Dec 10, Stay Like That: "a bit of
-  // extra teeth", ragged rows shifting about). The lounge is a real stage, like the fire.
+  // While she sings, her motes keep off her face: they take small bright detail for glitter and move it
+  // about, and her teeth on an open singing mouth are just that (Dec 10, Stay Like That: "a bit of extra
+  // teeth"). Donny likes them everywhere else ("it adds depth"). A song with no face track
+  // (tools/make_song.py --face-only adds one) has none at all.
   const singing = songPlaying(portraits[current]);
-  frontMaterial.uniforms.sparkle.value = !seated && !singing && portraits[current].style === 'motes' ? 1 : 0;
+  frontMaterial.userData.faceZone = singing ? songFace(portraits[current]) : null;
+  frontMaterial.uniforms.sparkle.value = !seated && !(singing && !frontMaterial.userData.faceZone) && portraits[current].style === 'motes' ? 1 : 0;
   const breath = 1 + Math.sin(simTime * tau / 4.6) * 0.035;
   shared.depthScale.value = baseDepth.value * breath * (0.25 + 0.75 * presence);
   // A camera cut: fade out, hold dark until the new framing's first frame, fade in.
