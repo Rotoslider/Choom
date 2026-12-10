@@ -311,6 +311,21 @@ def catalog_song(workspace, what):
     return max(hits, key=lambda h: h[0])[1:] if hits else None
 
 
+PLAIN = {"black", "white", "dress", "with", "and", "the", "her", "gown", "long", "thin", "small", "wide", "high", "soft"}
+
+
+def lounge_outfit(workspace, cid, what):
+    """The stage outfit from her lounge closet named in what she asked ("sing Soft As The Night in the slip
+    dress"): its key, or None. By its folder name or the telling words of its name (not "black" or "dress")."""
+    said = set(re.findall(r"[a-z]+", what.lower()))
+    best = (0, "")
+    for key, o in lounge(workspace, cid).items():
+        words = {w for w in re.findall(r"[a-z]+", f"{key} {o['name']}".lower()) if len(w) > 3 and w not in PLAIN}
+        score = len(words & said) + (2 if key in said else 0)
+        best = max(best, (score, key))
+    return best[1] if best[0] else None
+
+
 # The looks every Choom may have (clip_roles.POSES); clothes in any other look are worn only at that place.
 FRAMES = ("main", "relaxed", "full", "asleep")
 

@@ -24,6 +24,7 @@ import pictures
 import plan
 import prompts
 import render
+import songs
 from config import CFG, CLIPS, PICTURES, PORTRAITS, SHEETS, WORKSPACE, ensure_workspace
 from project import STATUSES, LookHasDropped, Project, base_of, editing, move_names, next_seeds, outfit_of, roles, set_move_name
 from project import closet as closet_mod  # tools/closet.py (wearing: what she wears in a look)
@@ -85,11 +86,30 @@ def details(proj):
     words = sorted(closet_mod.moves(proj.id, alive, worn)) if alive.get("clips") else []
     return {**proj.data, "stats": looks, "moveWords": words, "moveNames": move_names(), "moveGrid": move_grid(proj),
             "moveDefaults": {w: closet_mod.MOVE_NAMES[w] for w in words if w in closet_mod.MOVE_NAMES}, "problems": build.problems(proj), "glass": glass, "inManifest": build.in_manifest(proj.id),
-            "closet": closet, "wishes": wishes(proj.id), "wishesDone": wishes_done(proj.id), "readiness": proj.readiness([n for n in built if n not in retaken]),
+            "closet": closet, "wishes": wishes(proj.id), "wishesDone": wishes_done(proj.id), "songs": songs_now(proj.id), "readiness": proj.readiness([n for n in built if n not in retaken]),
             # Earlier takes of re-rolled clips still on disk: {clip: [[history index, file]]}.
             "takes": {n: t for n, c in proj.clips.items() if c.get("history") and (t := proj.takes(n))},
             "color": colors().get(proj.id) or proj.data.get("color"),
             "plannedMinutes": round(sum(render.minutes(c.get("frames") or 124, models.of(c)) for c in planned))}
+
+
+def songs_now(cid):
+    """Her songs on their way (songs.py): made and waiting for his review, her song wishes not made yet, her
+    lounge closet, and what the night's song will be (or why not)."""
+    have = songs.outfits(cid)
+    if not have:
+        return None
+    with jobs.lock:
+        live = [{k: j.get(k) for k in ("id", "status", "args", "not_before")} for j in jobs.jobs
+                if j["kind"] == "song" and j["status"] in jobs.ACTIVE]
+    picked, why = songs.pick(cid)
+    cfg = songs.settings()
+    last = songs.read(jobs.NIGHTLY_FILE, {})
+    return {"waiting": songs.waiting_review(cid), "wished": songs.wished(cid), "jobs": live,
+            "outfits": {k: {"name": st.get("name", k), "views": list(st.get("pictures", {}))} for k, st in have.items()},
+            "nightly": {"auto": cfg["auto"] and cfg["choom"] == cid, "at": cfg["at"], "last": last,
+                        "next": {"sid": picked[0], "title": songs.catalog().get(picked[0], {}).get("title", picked[0]), "outfit": picked[1]} if picked else None,
+                        "why": why}}
 
 
 def ideas_about(proj, look_id):
@@ -364,6 +384,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(WEB / "index.html")
         if parts[0] == "web" and len(parts) == 2 and FILE.match(parts[1]):
             return self.send_file(WEB / parts[1])
+        if parts[:2] == ["media", "song"] and len(parts) == 3 and NAME.match(parts[2].removesuffix(".mp4")):
+            return self.send_file(songs.SONGS / parts[2].removesuffix(".mp4") / "song.mp4", cache=False)
         if parts[0] == "media" and len(parts) == 3 and FILE.match(parts[2]):
             folder = {"clip": CLIPS, "take": CLIPS / "takes", "sheet": SHEETS, "picture": PICTURES, "draft": pictures.DRAFTS}.get(parts[1])
             return self.send_file(folder / parts[2], cache=parts[1] != "sheet") if folder else self.send_error(404)
@@ -464,6 +486,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(plan.many(targets, picks, preview=bool(data.get("preview", True))))
             if parts == ["api", "build"]:
                 return self.start_build(data)
+            if parts == ["api", "song"]:
+                return self.start_song(data)
             if parts == ["api", "models", "default"]:
                 return self.set_model(data)
             if parts == ["api", "selfie"]:  # h3image_server.py borrows the GPU for a Choom's picture
@@ -909,6 +933,27 @@ class Handler(BaseHTTPRequestHandler):
             before = [j["kind"] for j in jobs.jobs if j["id"] < job["id"] and jobs.LANES[j["kind"]] == "gpu"
                       and (j["status"] in jobs.BUSY or (j["status"] == "waiting" and j.get("not_before", 0) <= time.time()))]
             return {"jobs": before, "paused": jobs.worklist["paused"] or jobs.worklist["pausing"]}
+
+    def start_song(self, data):
+        """A song job: {sid, outfit?, at?} makes and renders a song from her list (now, or at `at`, epoch s);
+        {sid, approve: true} puts a finished one on the glass (after he has watched it)."""
+        sid = str(data.get("sid") or "")
+        entry = songs.catalog().get(sid)
+        if not NAME.match(sid) or not entry:
+            return self.fail("no such song on her list")
+        if data.get("approve"):
+            if "finish" not in songs.state(sid).get("stages", {}):
+                return self.fail("that song isn't finished yet")
+            job = jobs.add_song(sid, entry["title"], approve=True)
+        else:
+            if not entry.get("fit"):
+                return self.fail(f"{entry['title']} isn't one for the lounge: {entry.get('why', '')}")
+            outfit = data.get("outfit") or songs.least_sung(songs.settings()["choom"])
+            try:
+                job = jobs.add_song(sid, entry["title"], outfit, at=float(data.get("at") or 0))
+            except RuntimeError as e:
+                return self.fail(str(e))
+        return self.send_json({"job": job, "ahead": self.ahead(job)})
 
     def start_build(self, data):
         """Build her sequence: now, at a time (`at`, epoch s), or after the render waiting or running

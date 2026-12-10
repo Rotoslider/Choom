@@ -90,7 +90,7 @@ FACE_Y = 0.185  # the first song picture: face middle 49.6% across, 18.5% down
 
 
 def main():
-    base, out = Path(sys.argv[1]), Path(sys.argv[2])
+    base, out = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()  # Klein runs from its own folder
     count = int(sys.argv[sys.argv.index("--count") + 1]) if "--count" in sys.argv else 2
     seed = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 41
     out.mkdir(parents=True, exist_ok=True)

@@ -169,23 +169,38 @@ glass when it's quiet.
 `--test SECONDS` runs the whole chain on that many seconds from her first sung line, in short pieces, to
 `songs/<id>_test` and `Genesis - <title> (test).mp4`.
 
-## Where this is going (not built yet)
+## Her pick, overnight (built Dec 10)
 
-- **Her pick:** she picks a song from the list (by its description and first lines) and a stage outfit.
-- **Outfit drafts:**
-  - an outfit she doesn't have yet: Glass Studio makes three drafts of her at the lounge microphone, and
-    Donny picks one (his only step before the morning);
-  - an outfit already in her closet: the drafts are checked and picked by themselves.
+Donny, Dec 9: "driven by code so she picks and the next day there is a proper video". The glass is the goal;
+his channel is for the ones that come out well enough.
 
-  The eyes-open edit follows either way.
-- **The overnight job does the rest:**
-  - steps 2 to 9, in the singer's own voice (her own isn't ready, below);
-  - a different view for every piece, with a dissolve in a pause between them;
-  - movement lines written from the lyrics by the rules above;
-  - the hand and speck checks with automatic patches;
-  - a YouTube copy and a lyrics .srt.
-- **His review:** Donny watches it in the morning, then it goes on the glass or gets a patch night.
-- **Not caught by any check yet:** a white puff like the one at 1:35.
+1. **Her pick.** On the glass she wishes for a song from her list (`glass_wish`, "sing Soft As The Night in my
+   slip dress"). The wish is a song wish with the song's id, and the outfit if she named one from her lounge
+   closet (`tools/closet.py lounge_outfit`: the telling words of its name, "slip", "oxblood", "velvet").
+2. **The night's song.** Glass Studio (`studio/songs.py`, `jobs.py nightly_songs`) looks at 22:30: the song she
+   wished for most recently and that isn't made yet starts, in the outfit she named, else the one she has sung
+   in least. It's a "song" job in the Studio's work list (GPU lane: it takes turns with renders and builds, can
+   be cancelled, Run next works). Not that night if any other GPU job runs or waits by then (his renders come
+   first), or while a song waits for his review (one at a time). One song a night. Settings in studio.json:
+   `"songs": {"auto": true, "at": "22:30", "choom": "genesis"}`; what it decided is in
+   `<workspace>/studio/songs_nightly.json` and on the songs row.
+3. **The job** (`job.py run`, all its stages, about seven hours for a 4-minute song): views, lines, render, the
+   hand patches, joins, checks, the video in `~/Videos/Glass shows`, and its strip for the Studio.
+4. **The morning.** The Studio's Signal note ("the work is done", after the quiet hours) names the song and says
+   whether it's ready for review or NOT READY (a third hand still in). In the Studio, Glass > songs: "Made,
+   waiting for your review": double-click to watch, **On the glass** to approve (`job.py approve` as a Studio
+   job: the glass clip, cut-out, relief, then the glass reloads when she's quiet).
+
+A song by hand: `POST /api/song {"sid": ..., "outfit": ..., "at": epoch}` on the Studio, or `job.py new` +
+`job.py run` as before.
+
+**New stage clothes** (still by hand, with Claude): her wish for clothes "for the lounge" is a stage wish. The
+outfit is made from the velvet gown's full picture with only her clothes changed (`variations.py --swap`, three
+drafts, one picked with two arms and her left hand on the stand), then its four poses (`--poses --wearing ...
+--only stool,crooner,handheld,piano`, two takes each, the arms looked at by eye), and a `set.json` like velvet's.
+
+**Not caught by any check yet:** a white puff like the one at 1:35 of Just The Echo; lips that read as other
+words (LongCat shuts her lips on the short silences of k and t).
 
 ## Her own voice (Dec 9): not ready, the songs keep the singer's
 

@@ -584,6 +584,8 @@ def stage_finish(job):
             ("in the pauses, " if len(set(poses)) > 1 else "where her poses matched, ") + "and the "
             "candle flicker was added afterwards. No one was filmed.\n\n"
             f"Music: \"{title}\" by {credit}. All credit for the song goes to them.\n{e.get('source', '')}\n\nLyrics are in the subtitles (CC button).\n")
+    if not job.test:
+        song_sheet(raw, f"genesis_song_{job.sid}")
     job.done("finish", video=str(VIDEOS / f"{name}.mp4"), **report)
     job.log("FINISHED:", name, report)
 
@@ -630,9 +632,9 @@ def stage_approve(job):
     job.done("approve", clip=src.name)
 
 
-def song_sheet(clip):
+def song_sheet(clip, name=None):
     """The Studio's strip for a song's tile (its songs row in the Glass tab): eight frames across the song,
-    1692x276 like the check sheets."""
+    1692x276 like the check sheets. Made when it's finished (for his review) and again when it's approved."""
     cap = cv2.VideoCapture(str(clip))
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     tiles = []
@@ -645,7 +647,7 @@ def song_sheet(clip):
             tiles.append(cv2.resize(x[:ch], (211, 276), interpolation=cv2.INTER_AREA))
     if tiles:
         strip = np.hstack(tiles + [np.zeros((276, 1692 - 211 * len(tiles), 3), np.uint8)])
-        cv2.imwrite(str(SHEETS / f"{Path(clip).stem}.jpg"), strip, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        cv2.imwrite(str(SHEETS / f"{name or Path(clip).stem}.jpg"), strip, [cv2.IMWRITE_JPEG_QUALITY, 85])
 
 
 # ---------------------------------------------------------------- command line

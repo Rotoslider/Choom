@@ -22,7 +22,7 @@ from config import CFG, DEFAULTS, PROJECTS
 from project import Project
 
 STATE_FILE = PROJECTS / "notify.json"
-TRACKED = ("render", "build", "picture", "still")
+TRACKED = ("render", "build", "picture", "still", "song")
 BUILT = re.compile(r"wrote alive\.json: (\d+) clips \((\d+) encoded\)")  # make_alive's last word
 _lock = threading.Lock()
 state = {"run": None, "held": [], "sent": []}
@@ -47,8 +47,8 @@ def save():
 
 
 def job_started(job):
-    """A scheduled render or build starting opens a run."""
-    if job["kind"] in ("render", "build") and (job.get("not_before") or job.get("after")):
+    """A scheduled render or build starting opens a run; so does a song (the night's song starts by itself)."""
+    if (job["kind"] in ("render", "build") and (job.get("not_before") or job.get("after"))) or (job["kind"] == "song" and not job["args"].get("approve")):
         with _lock:
             if not state["run"]:
                 state["run"] = {"opened": time.time(), "jobs": []}
@@ -111,6 +111,9 @@ def describe(j):
     if j["kind"] == "build":
         what = f" ({p['encoded']} new or changed clips, {p['clips']} in all)" if "encoded" in p else ""
         return f"Build {str(a.get('choom', '?')).title()}{what}"
+    if j["kind"] == "song":
+        what = f"Song \"{a.get('title', a.get('sid'))}\"" + (" onto the glass" if a.get("approve") else "")
+        return what + (f" ({a['result']})" if a.get("result") else "")
     return f"{j['kind'].title()} {a.get('choom', '')}".strip()
 
 

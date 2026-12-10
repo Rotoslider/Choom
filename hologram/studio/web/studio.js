@@ -478,17 +478,49 @@ function renderGlass() {
 // Her songs, the lounge shows (tools/songs/): each a whole song in one clip from gone to gone, made by the
 // song job, not here. They belong to no look, so the looks above never listed them (Donny, Dec 9: he looked
 // for Just The Echo and couldn't find it). Double-click plays one with its sound.
+// Dec 10: songs on their way come here too: made overnight and waiting for his review (double-click to watch,
+// On the glass to approve), and what the night's song will be (studio/songs.py, from her song wishes).
 function songsBlock() {
-  const c = state.choom;
+  const c = state.choom, sg = c.songs;
   const names = Object.keys(c.clips).filter((n) => (c.clips[n].moods || []).includes('song')).sort();
-  if (!names.length) return null;
+  if (!names.length && !sg) return null;
   const titleOf = (n) => { const w = n.replace(`${state.cid}_song_`, ''); return c.moveNames?.[w]?.name || w; };
   const onGlass = names.filter((n) => c.sequence.includes(n)).length;
+  const outfitName = (k) => sg?.outfits?.[k]?.name || k;
+  const waiting = sg?.waiting || [];
+  const approving = (sid) => (sg?.jobs || []).some((j) => j.args.sid === sid && j.args.approve);
+  const n = sg?.nightly;
+  const tonight = !n ? '' : !n.auto ? 'the night\'s song is off (studio.json songs.auto)'
+    : n.next ? `tonight at ${n.at}: “${n.next.title}” in her ${outfitName(n.next.outfit)} (her latest song wish), if the GPU is free then`
+      : `tonight at ${n.at}: no song (${n.why})`;
+  const last = n?.last?.said ? ` · last night (${n.last.day}): ${n.last.said}` : '';
   return el('div', { className: 'look-block' },
     el('div', { className: 'look-head' },
       el('h3', {}, 'songs'),
-      el('span', { className: 'stat' }, `the lounge shows · ${onGlass} of ${names.length} on the glass · she asks for one with glass_move ("sing ${titleOf(names[0])}") · made by tools/songs/job.py, not here`)),
-    el('div', { className: 'lane on songs' }, ...names.map((n) => songTile(n, titleOf(n)))));
+      el('span', { className: 'stat' }, `the lounge shows · ${onGlass} of ${names.length} on the glass · she asks for one with glass_move ("sing ${names.length ? titleOf(names[0]) : 'a song'}") · ${tonight}${last}`)),
+    waiting.length ? el('div', { className: 'lane-label' }, `Made, waiting for your review (${waiting.length})`) : null,
+    waiting.length ? el('div', { className: 'lane songs' }, ...waiting.map((w) => songReview(w, outfitName(w.outfit), approving(w.sid)))) : null,
+    names.length ? el('div', { className: 'lane on songs' }, ...names.map((n) => songTile(n, titleOf(n)))) : null);
+}
+
+function songReview(w, outfit, approving) {
+  const t = el('div', {
+    className: 'tile song',
+    tip: `${w.title} · in her ${outfit} · finished ${w.finished}\nDouble-click to watch it with its sound (also in Videos > Glass shows)`,
+  });
+  t.style.backgroundImage = `url("${sheetUrl(`${state.cid}_song_${w.sid}`, w.finished)}")`;
+  t.addEventListener('dblclick', () => play(w.sid, `/media/song/${encodeURIComponent(w.sid)}.mp4`, w.title));
+  const approve = el('button', { type: 'button', className: 'ghost', disabled: approving,
+    tip: 'Put it on the glass: its glass clip, cut-out and relief (a few minutes on the GPU), then the glass reloads when she is quiet' },
+    approving ? 'going on…' : 'On the glass');
+  approve.addEventListener('click', attempt(async () => {
+    const r = await api('/api/song', { sid: w.sid, approve: true });
+    toast(startWords(r, `“${w.title}” is going on the glass; it reloads when she is quiet`));
+    pollJobs();
+    openChoom(state.cid, true);
+  }));
+  return el('div', { className: 'song-item' }, t, el('span', { className: 'song-title' }, w.title),
+    w.notReady ? el('span', { className: 'song-warn' }, `not ready: ${w.notReady}`) : null, approve);
 }
 
 function songTile(name, title) {
@@ -744,8 +776,8 @@ function renderWishes() {
     ...(c.wishes || []).map((w) => el('div', { className: 'wish' },
       el('span', {}, el('b', {}, `“${w.what}”`), ` ${w.render ? 'her render list: she has this move, not in these clothes yet' : WISH_KINDS[w.kind] || 'a move'} · asked ${w.times > 1 ? `${w.times} times, last ` : ''}${day(w.last)}`),
       w.kind === 'song' || w.kind === 'stage'
-        ? el('span', { className: 'muted', tip: w.kind === 'song' ? `The song job renders it overnight (tools/songs/job.py new ${w.song || '<id>'}): Claude starts it, about seven hours. You watch it in the morning before it goes on the glass` : 'Stage clothes are made outside the Studio: drafts of her in the lounge in them (you pick one), then her six views (tools/songs/variations.py --poses). Ask Claude. To wear them on the glass too, start a New outfit as well' },
-          w.kind === 'song' ? 'song job, overnight' : 'lounge drafts')
+        ? el('span', { className: 'muted', tip: w.kind === 'song' ? `The night's song renders her song wishes by themselves, one a night, her latest wish first${w.outfit ? `, in her ${w.outfit}` : ''} (about seven hours, studio/songs.py). You watch it in the morning under Songs before it goes on the glass` : 'Stage clothes are made outside the Studio: drafts of her in the lounge in them (you pick one), then her five views (tools/songs/variations.py --swap, then --poses). Ask Claude. To wear them on the glass too, start a New outfit as well' },
+          w.kind === 'song' ? `the night's song${w.outfit ? `, in ${w.outfit}` : ''}` : 'lounge drafts')
         : w.render
         ? el('button', { type: 'button', className: 'ghost', onclick: planGap(w), tip: 'Plan this move in these clothes, with the wording of the clip she has. It comes off this list by itself once it is built and on the glass' }, 'Plan it')
         : w.kind === 'wear'
@@ -1887,7 +1919,7 @@ $('#ncCreate').addEventListener('click', attempt(async () => {
 const STATE_WORDS = { waiting: 'waiting', running: 'running', done: 'done', failed: 'failed', cancelled: 'cancelled',
   paused: 'paused', cancelling: 'stopping…' };
 const LIVE = ['waiting', 'running', 'paused', 'cancelling'];
-const GPU = ['render', 'build', 'picture', 'still'];
+const GPU = ['render', 'build', 'picture', 'still', 'song'];
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 // A render's or build's time left (progress.left, seconds at its pace so far), in words.
 function leftWords(s) {
@@ -1958,6 +1990,7 @@ function renderJobs() {
     const what = j.kind === 'render' ? `${j.args.clips} clips (${j.args.queue})`
       : j.kind === 'relaunch' ? (j.args.chooms?.length ? `after building ${j.args.chooms.map(nameOf).join(', ')}${j.args.now ? ', now' : ''}` : 'Restart the glass')
         : j.kind === 'selfie' ? `${j.args.label} (H3 Image; a render steps aside for it)`
+          : j.kind === 'song' ? `“${j.args.title}”${j.args.approve ? ' onto the glass' : j.args.outfit ? ` in ${j.args.outfit}` : ''}${j.args.auto ? ' (the night\'s song, her wish)' : ''}${j.args.result ? ` · ${j.args.result}` : ''}`
           : j.args.choom || '';
     const when = j.status !== 'waiting' ? '' : j.next ? ', runs next' : j.after ? ' until the render has finished'
       : j.not_before > Date.now() / 1000 ? ` until ${clock(j.not_before)}` : '';
@@ -1970,7 +2003,7 @@ function renderJobs() {
       // A build's steps (cut-outs, then reliefs) each count their own clips; its time left counts the rest too.
       j.status === 'running' && (p.stage || p.left != null) ? el('div', { className: 'state' },
         [p.stage ? `step ${p.stage.replace('/', ' of ')}` : '', leftWords(p.left)].filter(Boolean).join(' · ')) : null,
-      ['render', 'build'].includes(j.kind) && j.status === 'running' && p.total ? el('div', { className: 'bar' }, el('i', { style: `width:${pct}%` })) : null,
+      ['render', 'build', 'song'].includes(j.kind) && j.status === 'running' && p.total ? el('div', { className: 'bar' }, el('i', { style: `width:${pct}%` })) : null,
       j.error ? el('div', { className: 'state' }, j.error) : null,
       j.log?.length && j.status !== 'done' ? el('pre', {}, j.log.slice(-8).join('\n')) : null,
       ['waiting', 'running', 'paused'].includes(j.status) ? el('div', { className: 'job-actions' },

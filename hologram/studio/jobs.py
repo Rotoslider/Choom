@@ -37,14 +37,15 @@ import h3image
 import notify
 import pictures
 import render
+import songs
 from config import CFG, PROJECTS, RUN_TOOLS, WAN2GP_PYTHON
 from project import Project, editing
 
 JOBS_FILE = PROJECTS / "jobs.json"
 WORKLIST_FILE = PROJECTS / "worklist.json"
 LANES = {"render": "gpu", "build": "gpu", "picture": "gpu", "still": "gpu", "review": "cpu", "relaunch": "glass",
-         "selfie": "image"}
-BIG = ("render", "picture")  # GPU jobs that don't share the GPU with an H3 Image picture
+         "selfie": "image", "song": "gpu"}
+BIG = ("render", "picture", "song")  # GPU jobs that don't share the GPU with an H3 Image picture
 SELFIE_HOLD_S = 20 * 60      # longest a picture may hold the GPU before the work list takes it back
 ACTIVE = ("waiting", "running", "paused", "cancelling")
 BUSY = ("running", "cancelling")  # a lane stays taken until its tool has really stopped
@@ -625,8 +626,91 @@ def do_picture(job):
         draft["status"] = "ready"
 
 
+def do_song(job):
+    """A song (tools/songs/job.py, songs.py): every stage of it, or onto the glass (args approve). One picked up
+    after a Studio restart is watched again if it still runs, else started again (it goes on from its stage).
+    A song can't stop partway through a piece, so a pause waits for it to end, as for a build."""
+    sid, approve = job["args"]["sid"], bool(job["args"].get("approve"))
+    log = songs.SONGS / sid / "studio.log"
+    pos = log.stat().st_size if log.exists() else 0
+    if not running(job):
+        proc, tag, log = songs.start(sid, approve)
+        attach(job, proc, tag)
+    while True:
+        alive_now = running(job)
+        pos = tail(job, log, pos)[0]
+        with lock:
+            if job["status"] != "running":  # cancelling: finish_cancel stops it
+                return
+            job["progress"] = songs.progress(sid, approve)
+            save()
+        if not alive_now:
+            break
+        time.sleep(15)
+    proc = procs.get(job["id"])
+    if proc is not None and proc.returncode:
+        raise RuntimeError(f"job.py {'approve' if approve else 'run'} {sid} failed (exit {proc.returncode}); see {log}")
+    st = songs.state(sid).get("stages", {})
+    with lock:
+        if approve:
+            job["args"]["result"] = "on the glass at its next quiet moment" if "approve" in st else "not approved (see its log)"
+        elif "finish" in st:
+            f = st["finish"]
+            job["args"]["result"] = (f"NOT READY: {f['not_ready']}" if f.get("not_ready") else
+                                     f"ready for your review: Videos > Glass shows > {os.path.basename(f.get('video', ''))}")
+        else:
+            raise RuntimeError(f"{sid} stopped before its last stage; see {log}")
+        note(job, job["args"]["result"])
+        save()
+
+
+def add_song(sid, title, outfit=None, approve=False, at=0, auto=False):
+    """Queue a song job: a new song's folder is made first (job.py new, in `outfit`)."""
+    if not approve and not (songs.SONGS / sid / "job.json").exists():
+        songs.new(sid, outfit)
+    with lock:
+        same = next((j for j in jobs if j["kind"] == "song" and j["args"]["sid"] == sid and bool(j["args"].get("approve")) == approve
+                     and j["status"] in ACTIVE), None)
+        if same:
+            return same
+    return add("song", {"sid": sid, "title": title, "outfit": outfit, "approve": approve, "auto": auto}, not_before=at)
+
+
+NIGHTLY_FILE = PROJECTS / "songs_nightly.json"
+
+
+def nightly_songs():
+    """At songs.at each night, the song she wished for most recently, not made yet, starts (songs.pick), if songs.auto is on and the
+    GPU has nothing else running or waiting by then (his renders and builds come first). What it decided is kept
+    in songs_nightly.json, for the Studio page and so a restart doesn't start a second one."""
+    while True:
+        time.sleep(30)
+        try:
+            cfg = songs.settings()
+            seen = json.loads(NIGHTLY_FILE.read_text()) if NIGHTLY_FILE.exists() else {}
+            now = time.time()
+            due = songs.tonight_at(now) - 86400  # today's time, once it has passed
+            day = time.strftime("%Y-%m-%d", time.localtime(due))
+            if not cfg.get("auto") or seen.get("day") == day or not (due <= now < due + 3 * 3600):
+                continue
+            with lock:
+                other = [j for j in jobs if LANES[j["kind"]] == "gpu" and (j["status"] in BUSY or j["status"] == "paused"
+                         or (j["status"] == "waiting" and j.get("not_before", 0) < due + 10 * 3600))]
+            picked, why = songs.pick(cfg["choom"])
+            if other:
+                picked, why = None, f"the GPU has other work tonight ({', '.join(sorted({j['kind'] for j in other}))})"
+            if picked:
+                sid, outfit = picked
+                title = songs.catalog().get(sid, {}).get("title", sid)
+                job = add_song(sid, title, outfit, auto=True)
+                why = f"started \"{title}\" in {outfit} (job {job['id']})"
+            NIGHTLY_FILE.write_text(json.dumps({"day": day, "at": time.strftime("%H:%M"), "said": why}))
+        except Exception:
+            traceback.print_exc()
+
+
 WORK = {"render": do_render, "build": do_build, "picture": do_picture, "still": do_still, "review": do_review,
-        "relaunch": do_relaunch, "selfie": do_selfie}
+        "relaunch": do_relaunch, "selfie": do_selfie, "song": do_song}
 
 
 def ready(j, now):
@@ -763,3 +847,4 @@ def start_workers():
     for lane in ("gpu", "cpu", "glass", "image"):
         threading.Thread(target=worker, args=(lane,), daemon=True).start()
     threading.Thread(target=notify.loop, args=(lambda: jobs, lock), daemon=True).start()
+    threading.Thread(target=nightly_songs, daemon=True).start()

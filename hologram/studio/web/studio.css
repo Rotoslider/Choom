@@ -427,3 +427,5 @@ select.model-choice:hover { color: var(--fg); }
 .song-item { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 96px; }
 .tile.song { cursor: pointer; }
 .song-title { font-size: 12px; text-align: center; color: var(--fg); line-height: 1.25; }
+.song-warn { font-size: 11px; text-align: center; color: var(--bad, #e66); line-height: 1.2; }
+.song-item button { font-size: 11px; padding: 2px 8px; }
