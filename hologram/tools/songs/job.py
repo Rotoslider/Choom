@@ -291,14 +291,16 @@ def pick_views(job, names):
         if i < len(wanted) and wanted[i] in st["pictures"]:
             pose = wanted[i]
         else:
-            # "middle_only" views (side-on, Donny Dec 9: not for a whole song) never open a song or carry it alone.
-            ok = [p for p in st["pictures"] if p != last and not (i == 0 and p in st.get("middle_only", []))]
+            # "middle_only" views (side-on, Donny Dec 9: not for a whole song) never open or close a song, or carry it.
+            ok = [p for p in st["pictures"] if p != last and not (i in (0, len(names) - 1) and p in st.get("middle_only", []))]
             pose = min(ok, key=lambda p: (len(st["used"].get(p, [])) + sum(v["pose"] == p for v in out.values()), list(st["pictures"]).index(p)))
         out[k] = {"pose": pose, "picture": str(sdir / st["pictures"][pose])}
         last = pose
     if not job.test:
+        st["used"] = {p: [x for x in u if x != job.sid] for p, u in st["used"].items()}  # picked again: once
         for v in out.values():
-            st["used"].setdefault(v["pose"], []).append(job.sid)
+            if job.sid not in st["used"].setdefault(v["pose"], []):
+                st["used"][v["pose"]].append(job.sid)
         (sdir / "set.json").write_text(json.dumps(st, indent=1))
     return out
 
