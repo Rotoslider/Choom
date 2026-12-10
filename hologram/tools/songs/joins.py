@@ -143,12 +143,24 @@ def build(pieces, patches, total, audio, out_path, log=print, words=()):
     # Patches go inside their piece's own stretch, between the joins on either side.
     for name, ((k0, frames), _, (ba, bb)) in sorted(patches.items(), key=lambda x: x[1][0][0]):
         piece = max((n for n in order if span[n][0] <= k0), key=lambda n: span[n][0])
-        before = max((s + (NV if [s, f_, t] in views else N) for s, f_, t in joins_ if t == piece), default=0)
-        after = min((s for s, f, _ in joins_ if f == piece), default=total)
+        # The joins on either side of the bad stretch (an earlier patch in the same piece makes joins of its own).
+        before = max((s + (NV if [s, f_, t] in views else N) for s, f_, t in joins_ if t == piece and s < ba), default=0)
+        after = min((s for s, f, _ in joins_ if f == piece and s > ba), default=total)
         in_lo, in_hi = max(k0 + 10, before + 1), min(ba - 25, after) - N
         out_lo, out_hi = bb + 25, min(k0 + frames - 20, after - 1) - N
         if in_hi < in_lo:
             in_hi = in_lo
+        nxt = [j for j in joins_ if j[1] == piece and j[0] == after]
+        if out_lo + N >= after and k0 + frames >= min(total, after + (NV if any(j in views for j in nxt) else N)):
+            # The bad stretch runs on to the piece's way out (or the song's end): the patch stays on screen from
+            # its way in, and the next join (if any) leaves from the patch. Stay Like That, Dec 10: the clean
+            # ending (4:03 to the end) was rendered, then left out here, and the third hand stayed in to the end.
+            s_in = place(piece, name, in_lo, in_hi, norm)
+            for j in nxt:
+                j[1] = name  # the same list as in `views`, so a change of view still dips through dark
+            joins_.append([s_in, piece, name])
+            log(f"patch {name} stays on from {s_in / FPS:.2f} s to {'the next join' if nxt else 'the end'}")
+            continue
         if out_hi < out_lo or out_lo + N >= after or in_lo + N > out_lo:
             log(f"patch {name} doesn't fit between the joins of {piece}; left out")
             continue

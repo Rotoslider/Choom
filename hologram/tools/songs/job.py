@@ -554,6 +554,12 @@ def stage_finish(job):
     shut = [c for c in lips.get("checks", []) if c.get("kind") == "lips shut"]
     report = {"third_hand_frames": len(left), "eyes": eyes,
               "lips_shut": f"{sum(c['lip_gap_vs_open'] < 0.3 for c in shut)} of {len(shut)}" if shut else "n/a"}
+    if left:
+        # Said plainly, so it can't sit unread in a number (Stay Like That, Dec 10: 146 frames from 4:03 to the
+        # end, found by Donny first). The hand counter sees hands, not arms: look at every view by eye as well.
+        at = ", ".join(f"{a // FPS // 60}:{a // FPS % 60:02d}-{b // FPS // 60}:{b // FPS % 60:02d}" for a, b in runs_of(found, 10))
+        report["not_ready"] = f"a third hand is still in at {at}"
+        job.log(f"NOT READY: a third hand is still in at {at}")
     title = e["title"]
     name = f"Genesis - {title}" + (" (test)" if job.test else "")
     VIDEOS.mkdir(parents=True, exist_ok=True)

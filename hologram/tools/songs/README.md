@@ -105,8 +105,12 @@ Forge in their own Pythons.
    views: a 1.2-s dip through dark in the pause (the lounge lights dim and come up on the new view). A
    cross-fade showed both poses' hands at once for half a second (the Ashtray test, Dec 9). A patch, or two pieces in the same view: placed where the
    takes agree over the whole dissolve, with the sliding blend, face-lined where her head sits differently.
+   A patch whose bad stretch runs to the piece's end (or the song's) has no way back out: it stays on from
+   its way in, and the next join leaves from it. Until Dec 10 such a patch was "left out" (Stay Like That:
+   the clean 4:03-to-the-end patch was rendered, then dropped, and Donny found the third hand).
 7. **finish:**
-   - the hand, eye and lip checks;
+   - the hand, eye and lip checks; a third hand still in is logged as `NOT READY: ... at m:ss-m:ss`
+     (the hand counter sees hands, not arms, so every view gets a look by eye too);
    - `~/Videos/Glass shows/Genesis - <title>.mp4`, the lyrics `.srt` and a YouTube description.
 
 **Views (start pictures).** LongCat is made for talking heads and barely moves her, so her pose, eyes and
@@ -132,6 +136,13 @@ view are fixed in `lines.py` (`POSES`). A new view needs a profile there with th
 in `middle_only` never opens or closes a song (side-on was, before it was taken out). `job.py` gives each piece
 the view used least, never the same twice in a row, unless `--views` names them. She can't stand up from
 the stool in LongCat; going from the stool to standing is a change of view.
+
+**Lip sync by view (Stay Like That, Dec 10).** Donny found the lips more off than in Just The Echo. Measured
+(`lipcheck.py`, how well her mouth follows the voice, 1 = perfectly): Just The Echo 0.56, Stay Like That
+0.38. Not a timing shift (under a frame either way), not the prompts (every sung window had a singing line),
+not the settings (same queue as Just The Echo), not the start pictures (same face size; Just The Echo's has
+parted lips too). It goes by view: handheld 0.59 (the best of either song), stool 0.30 (her mouth opens
+about a third less), crooner and piano 0.29-0.30 (her lips don't close between lines), standing 0.40.
 
 **Her lounge closet.** Each folder in `songs/pictures/` is one stage outfit, and together they're her lounge
 closet (Donny, Dec 9: stage clothes get their own closet, apart from the clothes she wears on the glass).
