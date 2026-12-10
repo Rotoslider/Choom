@@ -1102,6 +1102,10 @@ const POSES = new Set(['main', 'relaxed', 'full', 'asleep', 'gone']);
 // she holds the glass until it ends, and she comes back on. It fades out early if she starts to speak
 // ("OK Genesis, stop the music"); the Mute button silences it.
 const isSong = (c) => Boolean(c) && clipMoods(c).includes('song');
+// A song waits for real quiet: nobody talking, nothing left to say, no reply still on its way (her turn
+// closed), him not speaking. She asks for it with a tool mid-reply and goes on talking after: on Dec 9
+// she talked for 20 s over the start of Just The Echo, because "free" counts thinking as quiet.
+const songQuiet = () => mood === 'idle' && !speech.busy && !speech.queue.length && !lastTurn?.open && !heard();
 const SONG_VOLUME = setting('songVolume', 0.9);
 const songWanted = (p) => (p.moveWanted && performance.now() <= p.moveWanted.until
   ? p.alive.clips.findIndex((c) => !c.bad && p.moveWanted.sources.has(c.source) && isSong(c)) : -1);
@@ -1518,7 +1522,7 @@ function nextClip(p, after) {
   // she's leaving for another Choom's turn this waits unplayed (the players' ended handler).
   if (pose === 'gone') {
     const song = songWanted(p);
-    if (song >= 0) {
+    if (song >= 0 && songQuiet()) {  // talk began while she was leaving: she comes back, and leaves again once it's quiet
       p.moveWanted = null;
       (p.moments ||= new Set()).add(song);
       return song;
@@ -1673,7 +1677,7 @@ function nextClip(p, after) {
   // side of a pose change in these clothes. A move she has only in other clothes doesn't play (it was
   // a cut into another outfit; server.py tells her it's a wish).
   if (p.moveWanted && performance.now() > p.moveWanted.until) p.moveWanted = null;
-  if (free && songWanted(p) >= 0) {
+  if (free && songQuiet() && songWanted(p) >= 0) {
     // A song: she leaves the glass first (vanishing, or walking off from her whole figure), and the song
     // follows from the empty glass (above). With no way off from here, a cut straight to it.
     const off = clips.map((c, k) => k).filter((k) => !clips[k].bad && poseTo(clips[k]) === 'gone' && !isSong(clips[k]) &&
@@ -3298,6 +3302,7 @@ async function runSpeech() {
         next.pending.catch(() => {});
       }
       if (item.index !== current) switchTo(item.index);
+      for (const q of portraits) stopSong(q, 'she spoke');  // every piece of a reply, not only the first
       mood = 'speaking';
       const c = item.clock;
       if (c) {

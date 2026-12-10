@@ -915,7 +915,8 @@ def glass_answer(request, shown=None):
             secs = max(length.get(s, 0) for s in sources)
             show({"type": "glass", "choom": cid, "move": sorted(sources), "name": word, "song": True})
             return {"ok": True, "done": True, "song": title,
-                    "message": f"On the glass you sing \"{title}\" at your next quiet moment: you step off the glass, the "
+                    "message": f"On the glass you sing \"{title}\" once you've finished what you're saying (it waits for "
+                               f"your whole reply to end, so keep it short if you want it soon): you step off the glass, the "
                                f"lounge fades in, and you sing the whole song with its music ({int(secs // 60)}:{int(secs % 60):02d}), "
                                f"then you come back. It's a show, so anything you say while it plays stops it: Donny "
                                f"can say \"stop the music\" any time, and you just answer him."}
