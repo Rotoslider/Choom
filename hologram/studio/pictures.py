@@ -358,7 +358,9 @@ def adopt(proj, look_id, draft, wearing=None, prompt=None, base_look=None, repla
         # What keeps her herself goes with her into the outfit, so a full body or another outfit made
         # from it later keeps the same: without it, a full body of Genesis's burgundy dress was told
         # to keep only "her face, expression, hair and pose", and her glasses and motes could go.
-        klein_keep = base.get("kleinKeep") or kept_in(prompt)
+        # The keep line of the prompt Klein ran first: he may have edited it (Dec 10: an outfit made without
+        # something the base look's line kept, what she holds, would have inherited that line anyway).
+        klein_keep = kept_in(prompt) or base.get("kleinKeep")
         proj.looks[look_id] = {
             "picture": target.name,
             "subject": subject_for(base, wearing) if wearing else base.get("subject", ""),
