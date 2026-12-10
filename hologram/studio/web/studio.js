@@ -447,7 +447,7 @@ function renderGlass() {
     buildBox);
 
   const looks = lookOrder(c.looks);
-  $('#glassLooks').replaceChildren(...looks.map((look) => {
+  $('#glassLooks').replaceChildren(songsBlock() || '', ...looks.map((look) => {
     const on = c.sequence.filter((n) => c.clips[n]?.from === look);
     const off = Object.keys(c.clips).filter((n) => c.clips[n].from === look && c.clips[n].status === 'kept' && !c.sequence.includes(n)).sort();
     const s = c.stats[look] || { onGlass: 0, quiet: 0, minutes: 0 };
@@ -473,6 +473,35 @@ function renderGlass() {
       el('div', { className: 'lane-label' }, `Kept, not on the glass (${off.length})`),
       lane(look, off, false));
   }));
+}
+
+// Her songs, the lounge shows (tools/songs/): each a whole song in one clip from gone to gone, made by the
+// song job, not here. They belong to no look, so the looks above never listed them (Donny, Dec 9: he looked
+// for Just The Echo and couldn't find it). Double-click plays one with its sound.
+function songsBlock() {
+  const c = state.choom;
+  const names = Object.keys(c.clips).filter((n) => (c.clips[n].moods || []).includes('song')).sort();
+  if (!names.length) return null;
+  const titleOf = (n) => { const w = n.replace(`${state.cid}_song_`, ''); return c.moveNames?.[w]?.name || w; };
+  const onGlass = names.filter((n) => c.sequence.includes(n)).length;
+  return el('div', { className: 'look-block' },
+    el('div', { className: 'look-head' },
+      el('h3', {}, 'songs'),
+      el('span', { className: 'stat' }, `the lounge shows · ${onGlass} of ${names.length} on the glass · she asks for one with glass_move ("sing ${titleOf(names[0])}") · made by tools/songs/job.py, not here`)),
+    el('div', { className: 'lane on songs' }, ...names.map((n) => songTile(n, titleOf(n)))));
+}
+
+function songTile(name, title) {
+  const k = state.choom.clips[name];
+  const secs = Math.round(secondsOf(k));
+  const on = state.choom.sequence.includes(name);
+  const t = el('div', {
+    className: 'tile song',
+    tip: `${title} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} · ${on ? 'on the glass' : 'not on the glass yet'}\nDouble-click to watch it with its sound`,
+  });
+  t.style.backgroundImage = `url("${sheetUrl(name, k.changed || k.rendered)}")`;
+  t.addEventListener('dblclick', () => play(name, clipUrl(name), title));  // no hover preview: a song is ~200 MB
+  return el('div', { className: 'song-item' }, t, el('span', { className: 'song-title' }, title));
 }
 
 // How much of her quiet time the glass shows her in this full body, and how long she stays (Donny, Nov 9:

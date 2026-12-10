@@ -421,3 +421,9 @@ select.model-choice:hover { color: var(--fg); }
 .movename code { flex: 0 0 120px; color: var(--muted); }
 .movename input { flex: 1 1 200px; min-width: 0; }
 .movename input.wide { flex: 3 1 320px; }
+
+/* The songs row in the Glass tab: a tile and its title. */
+.lane.songs { gap: 14px; }
+.song-item { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 96px; }
+.tile.song { cursor: pointer; }
+.song-title { font-size: 12px; text-align: center; color: var(--fg); line-height: 1.25; }
