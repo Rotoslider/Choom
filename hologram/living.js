@@ -1698,7 +1698,9 @@ function nextClip(p, after) {
     p.moveWanted = null;  // asked for the place she's at: she stays longer
     if (p.stay) p.stay.until = performance.now() + PLACE_STAY_MS;
   }
-  if (p.moveWanted && free) {
+  // A song still waiting for quiet is left alone here: on Dec 10 she asked for Stay Like That mid-reply,
+  // this took it as a move, found no clip in her clothes and dropped it ("not in the clothes she has on").
+  if (p.moveWanted && free && songWanted(p) < 0) {
     const sameClothes = (pz) => outfitOf(pz) === outfitOf(pose);
     const asked = clips.map((c, k) => k).filter((k) => p.moveWanted.sources.has(clips[k].source) && sameClothes(poseFrom(clips[k])));
     const here = asked.filter((k) => poseFrom(clips[k]) === pose);
