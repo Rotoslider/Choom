@@ -24,6 +24,7 @@ except Exception:
     sys.exit(0)
 s = d.get("status") or {}
 busy = s.get("mood") not in (None, "idle") or (s.get("queued") or 0) > 0 or (d.get("tower_conversation") or {}).get("open")
+busy = busy or "_song_" in (s.get("clip") or "")  # a song plays with her mood idle: let it finish (Dec 10)
 sys.exit(1 if busy else 0)'
 }
 started() {  # when the running page started ("" before one reports in)

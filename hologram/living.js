@@ -3497,7 +3497,11 @@ function frame(now) {
   portrait.scale.setScalar(0.94 * (1 + (front.s - 1) * sm));
   frontMaterial.uniforms.bottomFade.value = seated ? 0 : 0.22 * sm;
   frontMaterial.uniforms.flip.value = circle.on ? stage.place[current]?.flip || 0 : 0;
-  frontMaterial.uniforms.sparkle.value = !seated && portraits[current].style === 'motes' ? 1 : 0;
+  // No motes while she sings either: the motes pass takes small bright detail for glitter and moves it
+  // about, and her teeth on an open singing mouth are just that (Dec 10, Stay Like That: "a bit of
+  // extra teeth", ragged rows shifting about). The lounge is a real stage, like the fire.
+  const singing = songPlaying(portraits[current]);
+  frontMaterial.uniforms.sparkle.value = !seated && !singing && portraits[current].style === 'motes' ? 1 : 0;
   const breath = 1 + Math.sin(simTime * tau / 4.6) * 0.035;
   shared.depthScale.value = baseDepth.value * breath * (0.25 + 0.75 * presence);
   // A camera cut: fade out, hold dark until the new framing's first frame, fade in.
