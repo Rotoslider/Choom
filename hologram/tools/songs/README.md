@@ -143,6 +143,11 @@ the stool in LongCat; going from the stool to standing is a change of view.
 not the settings (same queue as Just The Echo), not the start pictures (same face size; Just The Echo's has
 parted lips too). It goes by view: handheld 0.59 (the best of either song), stool 0.30 (her mouth opens
 about a third less), crooner and piano 0.29-0.30 (her lips don't close between lines), standing 0.40.
+"Stay like that" read as "stay right back": LongCat shuts her lips on the short silences of k and t (and in
+the singer's pauses), where a real singer's stay open. Two 10-second tests of 1:03-1:13 (`render(...,
+drive=, params=)`), Dec 10: the drive with those stops held open (1 of 5 better, 2 worse), and audio
+guidance 2.0 (clearer vowels, 2¼ times the render time). Donny: not worth it; the glass's resolution hides
+most of it, and the glass is the goal. The songs keep guidance 1.0 and the drive as it is.
 
 **Her lounge closet.** Each folder in `songs/pictures/` is one stage outfit, and together they're her lounge
 closet (Donny, Dec 9: stage clothes get their own closet, apart from the clothes she wears on the glass).

@@ -9,6 +9,8 @@ third hand, and her eyes follow the picture. Each is cropped to the song frame (
 same way the first song's picture was.
 
     variations.py BASE_FULL.png OUT_DIR [--count 2] [--seed 41]
+    variations.py velvet_full.png OUT_DIR --swap "a black satin slip dress..." --count 3     (a new stage outfit)
+    variations.py OUTFIT_full.png OUT_DIR --poses --wearing "her black satin slip dress..." --only stool,crooner,handheld,piano
 
 Writes OUT_DIR/<variation>_<n>.png (the song frame) and contact.jpg (all of them, labelled).
 """
@@ -22,7 +24,7 @@ import numpy as np
 
 WAN = Path.home() / "pinokio/api/wan2gp/app"
 KEEP = ("keep everything else in the picture exactly the same: the lounge, the spotlight, the candles, the microphone and "
-        "its stand, her midnight blue velvet gown, her face, her glasses, her open eyes looking out over the room, and her "
+        "its stand, {wearing}, her face, her glasses, her open eyes looking out over the room, and her "
         "left hand resting on the microphone stand.")
 VARIATIONS = {
     "turn": "A slight turn: she turns her shoulders a little toward her left and tilts her head a little to one side, her face "
@@ -34,13 +36,13 @@ VARIATIONS = {
 }
 # Physically different poses (Donny, Dec 9: hair and light alone looked the same; LongCat barely moves, so the start
 # picture has to carry the difference). Same gown, same amber lounge.
-KEEP_ROOM = ("keep the dim smoky lounge, the warm amber spotlight from above, the candles on the tables behind her, the haze, her "
-             "midnight blue velvet off-the-shoulder gown, her face, her round glasses and her long wavy blonde hair exactly the same; "
+KEEP_ROOM = ("keep the dim smoky lounge, the warm amber spotlight from above, the candles on the tables behind her, the haze, "
+             "{wearing}, her face, her round glasses and her long wavy blonde hair exactly the same; "
              "her face calm and soft, not smiling, her eyes open.")
 POSES = {
     "stool": "Seated on a stool: change her pose: she now sits on a tall wooden bar stool at the microphone, the chrome microphone "
              "stand lowered to her height in front of her, her left hand resting on the stand, her right hand resting on her knee, "
-             "her legs crossed so the slit of her gown falls open at the knee; " + KEEP_ROOM,
+             "{legs}; " + KEEP_ROOM,
     "crooner": "Leaning in: change her pose: she leans toward the microphone with both hands wrapped around the chrome stand at chest "
                "height, the stand tilted slightly toward her, her chin up and her eyes wide open, looking straight out over the room "
                "past the microphone (not down); " + KEEP_ROOM,
@@ -53,6 +55,15 @@ POSES = {
     "sideon": "Side-on: change her pose: she stands turned sideways to her right, toward the band, her body in profile, and looks "
               "back over her left shoulder at the viewer, her left hand on the microphone stand, her right hand loose at her side; " + KEEP_ROOM,
 }
+# A new stage outfit (Dec 10): the velvet gown's full-size picture with only her clothes changed, so every outfit
+# has the same lounge, light, framing and pose to start from; then the poses above are made from it.
+SWAP = {"standing": "Change her clothes: she now wears {new}. Keep everything else in the picture exactly the same: her pose, "
+                    "her left hand resting on the microphone stand, her right hand loose at her side, her face calm and soft and "
+                    "not smiling, her round glasses, her long wavy blonde hair, her open eyes looking out over the room, the dim "
+                    "smoky lounge, the warm amber spotlight from above, the candles on the tables behind her, the haze, and the "
+                    "chrome microphone and its stand."}
+VELVET = "her midnight blue velvet off-the-shoulder gown"
+VELVET_LEGS = "her legs crossed so the slit of her gown falls open at the knee"
 CROP = (210, 140, 1020, 1360)  # x, y, w, h in the 1440x1920 picture, then 832x1104: the first song's frame
 
 
@@ -83,7 +94,13 @@ def main():
     count = int(sys.argv[sys.argv.index("--count") + 1]) if "--count" in sys.argv else 2
     seed = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 41
     out.mkdir(parents=True, exist_ok=True)
-    chosen = POSES if "--poses" in sys.argv else VARIATIONS
+    arg = lambda k, d=None: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d  # noqa: E731
+    wearing = arg("--wearing", VELVET)  # as the edit prompts say it: "her black satin slip dress..."
+    words = {"wearing": wearing, "legs": arg("--legs", VELVET_LEGS if wearing == VELVET else "her legs crossed at the knee"),
+             "new": arg("--swap", "")}
+    chosen = SWAP if "--swap" in sys.argv else POSES if "--poses" in sys.argv else VARIATIONS
+    only = arg("--only")
+    chosen = {k: v.format(**words) for k, v in chosen.items() if not only or k in only.split(",")}
     raw = out / "klein"
     raw.mkdir(exist_ok=True)
     for i, (name, prompt) in enumerate(chosen.items()):
@@ -104,7 +121,7 @@ def main():
         mine = [f for f in made if prompt.split(":")[0] in f.name]
         for n, f in enumerate(mine, 1):
             im = cv2.imread(str(f))
-            x, y, w, h = face_crop(im) if "--poses" in sys.argv else CROP
+            x, y, w, h = face_crop(im) if ("--poses" in sys.argv or "--swap" in sys.argv) else CROP
             frame = cv2.resize(im[y:y + h, x:x + w], (832, 1104), interpolation=cv2.INTER_LANCZOS4)
             dst = out / f"{name}_{n}.png"
             cv2.imwrite(str(dst), frame)

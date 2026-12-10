@@ -330,9 +330,11 @@ def cut(src, dst, t0, t1):
     write(dst, np.pad(seg, ((0, max(0, b - a - len(seg))), (0, 0))))
 
 
-def render(job, tag, items, seed):
+def render(job, tag, items, seed, drive=None, params=None):
     """items: [(name, start frame, frames, lines, start picture)]. Builds the queue (warm-up first), runs it, and
-    copies each item's finished video to <name>.mp4 in the song's folder. Returns {name: path}."""
+    copies each item's finished video to <name>.mp4 in the song's folder. Returns {name: path}. `drive`: another
+    track to move her lips (a test), instead of the song's drive.wav; `params`: settings over the template's (a test)."""
+    drive = Path(drive) if drive else job.p("drive.wav")
     tmpl = json.loads((HERE / "queue_template.json").read_text())
     q = job.p(f"queue_{tag}")
     if q.exists():
@@ -341,13 +343,13 @@ def render(job, tag, items, seed):
     tasks, files = [], {}
     warm = json.loads(json.dumps(tmpl["warm"]))
     first = items[0]
-    cut(job.p("drive.wav"), q / "drive_warm.wav", first[1] / FPS, first[1] / FPS + 93 / FPS + 0.2)
+    cut(drive, q / "drive_warm.wav", first[1] / FPS, first[1] / FPS + 93 / FPS + 0.2)
     shutil.copy(first[4], q / "start_warm.png")
     warm["params"].update(prompt=first[3][0], seed=seed, audio_guide="drive_warm.wav", image_start="start_warm.png", image_refs=["start_warm.png"])
     tasks.append(warm)
     for name, start, frames, lines, picture in items:
         assert len(lines) == 1 + (frames - 93) // 80, (name, len(lines), frames)
-        cut(job.p("drive.wav"), q / f"drive_{name}.wav", start / FPS, (start + frames) / FPS + 0.2)
+        cut(drive, q / f"drive_{name}.wav", start / FPS, (start + frames) / FPS + 0.2)
         shutil.copy(picture, q / f"start_{name}.png")
         t = json.loads(json.dumps(tmpl["piece"]))
         t["params"].update(prompt="\n".join(lines), video_length=frames, seed=seed, audio_guide=f"drive_{name}.wav",
@@ -355,6 +357,7 @@ def render(job, tag, items, seed):
         tasks.append(t)
     for i, t in enumerate(tasks):
         t["id"] = i + 1
+        t["params"].update(params or {})
     (q / "queue.json").write_text(json.dumps(tasks, indent=1))
     zpath = job.p(f"queue_{tag}.zip")
     with zipfile.ZipFile(zpath, "w") as z:
