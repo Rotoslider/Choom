@@ -902,6 +902,17 @@ def glass_answer(request, shown=None):
     if not what:
         return {"ok": False, "error": "Say what: a move (\"a twirl\") or clothes (\"my red dress\")."}
     if op == "wish":  # something new she'd like, asked for as a wish: nothing changes on the glass
+        # A song from her list, or clothes for the lounge, are their own kinds of wish (Dec 9: hers came in as
+        # a move and clothes to wear, and the Studio offered to write a clip or start an everyday outfit).
+        listed = closet.catalog_song(studio_workspace(), what)
+        if listed and listed[0] not in songs and listed[1].get("fit"):
+            closet.add_wish(PORTRAITS, cid, "song", what, song=listed[0], title=listed[1]["title"])
+            return {"ok": True, "done": False, "message": f"\"{listed[1]['title']}\" is on Donny's wish list in Glass Studio as a "
+                    f"song. A song renders overnight once he starts it (one a night), and he watches it before it goes on the glass."}
+        if request.get("kind") != "move" and re.search(r"\b(lounge|stage)\b", what.lower()):
+            closet.add_wish(PORTRAITS, cid, "stage", what)
+            return {"ok": True, "done": False, "message": f"\"{what}\" is on Donny's wish list in Glass Studio, for your lounge "
+                    f"closet. Once he picks a draft of you in it, your six lounge views are made, and you can sing in it.{left_off}"}
         closet.add_wish(PORTRAITS, cid, "move" if request.get("kind") == "move" else "wear", what)
         return {"ok": True, "done": False, "message": f"\"{what}\" is on Donny's wish list in Glass Studio now.{left_off}"}
     if op == "move" and closet.wants_circle(what):

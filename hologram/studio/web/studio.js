@@ -742,8 +742,11 @@ function renderWishes() {
     el('div', { className: 'row wishes-head' }, el('h3', {}, `${c.name}'s wishes`), askIdeasButton()),
     el('p', { className: 'hint' }, 'What she asked the glass for and hasn\'t got yet. Once it\'s made she can ask for it by name. Mark a wish made when it\'s on the glass, or let it go if it won\'t be.'),
     ...(c.wishes || []).map((w) => el('div', { className: 'wish' },
-      el('span', {}, el('b', {}, `“${w.what}”`), ` ${w.render ? 'her render list: she has this move, not in these clothes yet' : w.kind === 'wear' ? 'to wear' : 'a move'} · asked ${w.times > 1 ? `${w.times} times, last ` : ''}${day(w.last)}`),
-      w.render
+      el('span', {}, el('b', {}, `“${w.what}”`), ` ${w.render ? 'her render list: she has this move, not in these clothes yet' : WISH_KINDS[w.kind] || 'a move'} · asked ${w.times > 1 ? `${w.times} times, last ` : ''}${day(w.last)}`),
+      w.kind === 'song' || w.kind === 'stage'
+        ? el('span', { className: 'muted', tip: w.kind === 'song' ? `The song job renders it overnight (tools/songs/job.py new ${w.song || '<id>'}): Claude starts it, about seven hours. You watch it in the morning before it goes on the glass` : 'Stage clothes are made outside the Studio: drafts of her in the lounge in them (you pick one), then her six views (tools/songs/variations.py --poses). Ask Claude. To wear them on the glass too, start a New outfit as well' },
+          w.kind === 'song' ? 'song job, overnight' : 'lounge drafts')
+        : w.render
         ? el('button', { type: 'button', className: 'ghost', onclick: planGap(w), tip: 'Plan this move in these clothes, with the wording of the clip she has. It comes off this list by itself once it is built and on the glass' }, 'Plan it')
         : w.kind === 'wear'
         ? el('button', { type: 'button', className: 'ghost', onclick: () => wishOutfit(w), tip: wishPlace(w) ? `Start clothes for her ${wishPlace(w)} (worn only there) with this as what she wears` : 'Start a new outfit with this as what she wears' },
@@ -754,8 +757,10 @@ function renderWishes() {
     done.length ? el('details', { className: 'wishes-done' },
       el('summary', {}, `Wishes that came true (${done.length})`),
       ...[...done].reverse().map((w) => el('div', { className: 'wish' },
-        el('span', {}, el('b', {}, `“${w.what}”`), ` ${w.kind === 'wear' ? 'to wear' : 'a move'} · asked ${day(w.first || w.last)}, made ${day(w.made)}`)))) : null));
+        el('span', {}, el('b', {}, `“${w.what}”`), ` ${WISH_KINDS[w.kind] || 'a move'} · asked ${day(w.first || w.last)}, made ${day(w.made)}`)))) : null));
 }
+// Her wishes by kind: a song from her list and clothes for her lounge closet are made by the song job, not here.
+const WISH_KINDS = { wear: 'to wear', move: 'a move', song: 'a song for the lounge', stage: 'stage clothes for her lounge closet' };
 // Her moves by outfit: the same squares as Her changes of clothes, a row per move she can ask for and a
 // column per set of clothes. An empty square plans that pair (plangap, as her render list does).
 function renderMoves() {
