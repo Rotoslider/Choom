@@ -828,7 +828,8 @@ def glass_answer(request, shown=None):
         return (f"{o['name']}: {closet.as_you(o['wearing'])}" + (f" (you've sung {', '.join(sung)} in it)" if sung else " (no song in it yet)") +
                 (" (it's in your regular closet too: you can wear it on the glass any time)" if regular else ""))
     stage_note = ("Your lounge closet holds your stage clothes: what you can sing in, in the lounge. A song is shown in parts "
-                  "of about a minute, each from a different view, with a soft dissolve between them in a pause. These are "
+                  "of about a minute, each from a different view, with a short dip through the dark between them in a pause, "
+                  "like the lounge lights dimming. These are "
                   "for your songs; one you'd love to wear on the glass the rest of the time too can be built into your "
                   "regular closet (ask with glass_wish), and then it shows up in both. Your regular clothes can go on stage "
                   "too: ask Donny for a song in one, and your lounge pictures in it get made first. New songs, and which "
