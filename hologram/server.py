@@ -927,6 +927,19 @@ def glass_answer(request, shown=None):
         # A song by its name, or "sing me a song" (her pick: one of them). Any move or place that matches
         # better comes first ("sing" isn't in any of their names).
         sung = closet.match_move(what, songs, None, table)
+        listed = None if sung else closet.catalog_song(studio_workspace(), what)
+        if listed and listed[0] not in songs:  # a song from her list that isn't made yet
+            title = listed[1]["title"]
+            if listed[1].get("fit"):
+                return {"ok": True, "done": False, "message": f"\"{title}\" isn't made yet, so the glass can't sing it now. It's on "
+                        f"your list (songs.md): tell Donny you'd like it, and the clothes from your lounge closet and the views if "
+                        f"you care which. It renders overnight, and he watches it before it goes on the glass.",
+                        "songs_you_have": [song_line(w) for w in sorted(songs)]}
+            why = listed[1].get("why") or ""
+            why = ("Donny set it aside after hearing it" if why.startswith("Donny") else  # his own notes stay his
+                   "a man sings it, and your songs keep the singer's own voice for now" if "a man sings" in why else why or "it's set aside")
+            return {"ok": True, "done": False, "message": f"\"{title}\" isn't one for the lounge: {why}. "
+                    f"songs.md lists the ones that fit.", "songs_you_have": [song_line(w) for w in sorted(songs)]}
         if not sung and re.search(r"\b(sing|singing|song|songs)\b", what.lower()) and not closet.match_move(what, {**quiet, **moves}, spots, table):
             pick = sorted(songs)[int(time.time()) % len(songs)]
             sung = [(pick, songs[pick])]

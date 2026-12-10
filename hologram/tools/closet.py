@@ -297,6 +297,20 @@ def lounge(workspace, cid):
     return found
 
 
+def catalog_song(workspace, what):
+    """A song from her song list (<workspace>/songs/catalog.json) named in what she asked: (id, entry) for the
+    longest title in it, or None. So "sing Ashtray Confessions" is told it isn't made yet, rather than the glass
+    playing a song she has."""
+    try:
+        catalog = json.loads((Path(workspace) / "songs" / "catalog.json").read_text())
+    except (OSError, ValueError, TypeError):
+        return None
+    flat = lambda t: " " + re.sub(r"[^a-z0-9]+", " ", t.lower()).strip() + " "  # noqa: E731
+    said = flat(what)
+    hits = [(len(e["title"]), sid, e) for sid, e in catalog.items() if len(flat(e.get("title", "")).strip()) >= 4 and flat(e["title"]) in said]
+    return max(hits, key=lambda h: h[0])[1:] if hits else None
+
+
 # The looks every Choom may have (clip_roles.POSES); clothes in any other look are worn only at that place.
 FRAMES = ("main", "relaxed", "full", "asleep")
 
