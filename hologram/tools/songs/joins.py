@@ -15,7 +15,7 @@ import mediapipe as mp
 import numpy as np
 from mediapipe.tasks.python import BaseOptions, vision
 
-FPS, N = 25, 19
+FPS, N, NV = 25, 19, 25   # a join's dissolve; a change of view's (a second)
 _fl = None
 
 
@@ -86,10 +86,25 @@ def blend(p, b, w, lined):
     return (1 - w) * pw + w * bw
 
 
-def build(pieces, patches, total, audio, out_path, log=print):
-    """pieces {name: ((start, frames), video)}, patches {name: ((first frame, frames), video, (bad from, bad to))},
+def pause_in(words, lo, hi):
+    """The middle of the longest stretch between sung words inside song frames lo..hi (where a change of view
+    goes: a dissolve between two different poses mid-word shows her twice), or the middle of lo..hi."""
+    edges = [lo / FPS] + sorted(t for w in words for t in (w["start"], w["end"]) if lo / FPS < t < hi / FPS) + [hi / FPS]
+    best, mid = 0.0, (lo + hi) / 2 / FPS
+    for a, b in zip(edges, edges[1:]):
+        inside = any(w["start"] < b and w["end"] > a and not (w["end"] <= a or w["start"] >= b) for w in words)
+        if not inside and b - a > best:
+            best, mid = b - a, (a + b) / 2
+    return int(round(mid * FPS)), best
+
+
+def build(pieces, patches, total, audio, out_path, log=print, words=()):
+    """pieces {name: ((start, frames), video[, view])}, patches {name: ((first frame, frames), video, (bad from, bad to))},
     all in song frames; writes out_path (the song's frames 0..total-1, with `audio`, a 1-s fade in and out) and
-    returns the plan [[dissolve start, from, to, face-lined], ...]."""
+    returns the plan [[dissolve start, from, to, how, frames], ...]. Pieces in different views (stool, standing...)
+    change view in a pause between sung words, with a plain one-second dissolve."""
+    view = {n: (p[2] if len(p) > 2 else None) for n, p in pieces.items()}
+    pieces = {n: p[:2] for n, p in pieces.items()}
     src = {n: (s, v) for n, ((s, f), v) in pieces.items()}
     src.update({n: (s, v) for n, ((s, f), v, _) in patches.items()})
     span = {n: (s, s + f) for n, ((s, f), _) in pieces.items()}
@@ -101,9 +116,14 @@ def build(pieces, patches, total, audio, out_path, log=print):
     arms = lambda a, b: float(np.abs(a[110:250, :] - b[110:250, :]).mean())  # noqa: E731
 
     order = sorted(pieces, key=lambda n: pieces[n][0][0])
-    wanted = []  # (name, from, to, lo, hi)
+    wanted, views = [], []  # (name, from, to, lo, hi): joins that match poses; views: [start, from, to] changes of view
     for a, b in zip(order, order[1:]):
-        wanted.append((f"{a}>{b}", a, b, span[b][0] + 10, span[a][1] - 20 - N))
+        if view[a] != view[b]:
+            mid, gap = pause_in(words, span[b][0] + 10 + NV // 2, span[a][1] - 10 - NV // 2)
+            views.append([mid - NV // 2, a, b])
+            log(f"view {view[a]} -> {view[b]} at {(mid - NV // 2) / FPS:.2f}-{(mid + NV // 2) / FPS:.2f} s, in a pause of {gap:.1f} s")
+        else:
+            wanted.append((f"{a}>{b}", a, b, span[b][0] + 10, span[a][1] - 20 - N))
     joins_ = []
     ref = []
     for _, f, t, lo, hi in wanted:
@@ -119,10 +139,11 @@ def build(pieces, patches, total, audio, out_path, log=print):
     norm = tuple(np.median([r[i] for r in ref]) for i in range(3)) if ref else (1.0, 1.0, 1.0)
     for name, f, t, lo, hi in wanted:
         joins_.append([place(f, t, lo, hi, norm), f, t])
+    joins_ += views
     # Patches go inside their piece's own stretch, between the joins on either side.
     for name, ((k0, frames), _, (ba, bb)) in sorted(patches.items(), key=lambda x: x[1][0][0]):
         piece = max((n for n in order if span[n][0] <= k0), key=lambda n: span[n][0])
-        before = max((s + N for s, _, t in joins_ if t == piece), default=0)
+        before = max((s + (NV if [s, f_, t] in views else N) for s, f_, t in joins_ if t == piece), default=0)
         after = min((s for s, f, _ in joins_ if f == piece), default=total)
         in_lo, in_hi = max(k0 + 10, before + 1), min(ba - 25, after) - N
         out_lo, out_hi = bb + 25, min(k0 + frames - 20, after - 1) - N
@@ -154,9 +175,12 @@ def build(pieces, patches, total, audio, out_path, log=print):
 
     plan = []
     for s, f, t in joins_:
+        if [s, f, t] in views:
+            plan.append([int(s), f, t, "view", NV])
+            continue
         a, b = landmarks(frame(f, s + N // 2)), landmarks(frame(t, s + N // 2))
         apart = float(np.linalg.norm(a - b, axis=1).mean()) if a is not None and b is not None else 0.0
-        plan.append([int(s), f, t, apart > 10])
+        plan.append([int(s), f, t, "lined" if apart > 10 else "flow", N])
         log(f"join {f} -> {t} at {s / FPS:.2f}-{(s + N) / FPS:.2f} s, faces {apart:.0f} px apart{' (face-lined)' if apart > 10 else ''}")
     full.clear()
     fade_out = max(0.0, total / FPS - 1.45)
@@ -167,10 +191,11 @@ def build(pieces, patches, total, audio, out_path, log=print):
     cur = order[0]
     for k in range(total):
         x = None
-        for s, f, t, lined in plan:
-            if s <= k < s + N:
-                x = blend(frame(f, k), frame(t, k), (k - s + 1) / (N + 1), lined)
-            elif k == s + N:
+        for s, f, t, how, n in plan:
+            if s <= k < s + n:
+                w = (k - s + 1) / (n + 1)
+                x = (1 - w) * frame(f, k) + w * frame(t, k) if how == "view" else blend(frame(f, k), frame(t, k), w, how == "lined")
+            elif k == s + n:
                 cur = t
         if x is None:
             x = frame(cur, k)

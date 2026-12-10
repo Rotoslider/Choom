@@ -20,7 +20,6 @@ import numpy as np
 
 FPS = 25
 TAIL = " Candles flicker softly on the tables behind her and haze drifts through the warm amber spotlight. Steady framing, the camera does not move."
-ONE_HAND = " Only her left hand holds the stand."
 UPBEAT = re.compile(r"upbeat|dance|groove|latin|cumbia|swing|party|feel.good|uplifting|happy|summer", re.I)
 
 
@@ -65,81 +64,150 @@ class Song:
         return "sing", hold, level  # write() makes the loudest quarter of these "strong"
 
 
-def write(song, pieces, wearing, about="", seed=0):
-    """{piece name: [line per window]} for pieces {name: (start frame, frames)}."""
+STAND_BODIES = ["Her hips sway slowly to the music", "Her weight shifts onto one hip and her head tilts",
+                "Her shoulders roll and dip slowly and her hips sway from side to side", "Her hips rock slowly",
+                "Her head tilts with the melody and her hips sway", "Her weight shifts from hip to hip",
+                "Her hips sway from side to side and her shoulders roll with the beat", "Her head bows slightly and her hips sway slowly"]
+SIDE = {"rest": ["at her side", "loose at her side"], "drift": "drifting with the music", "rise": "rising slowly in front of her",
+        "open": "opening toward the room", "down": "drifting down to her side"}
+# Where her hands are in each start picture (songs/pictures/<outfit>/), and so what every line says about them: a line
+# that contradicts the picture's hands grows a third hand. "steady" is the hand that stays put, "free" the one that
+# gestures (None: no gestures), "rule" closes every line.
+POSES = {
+    "standing": {
+        "sing": "sings {tempo} into a vintage chrome stand microphone on a small stage",
+        "band": "stands at a vintage chrome stand microphone on a small stage",
+        "move": "her whole body moving with the music: her hips sway {sway} from side to side with the beat and her shoulders roll and dip loosely",
+        "bodies": STAND_BODIES,
+        "steady": ["her left hand resting lightly on the stand", "her left hand light on the stand", "her left hand loose on the stand", "her left hand on the stand"],
+        "free": "right", "hand": SIDE, "rule": " Only her left hand holds the stand.",
+        "end": "She stands still at the microphone, her left hand on the stand, her right hand loose at her side"},
+    "stool": {
+        "sing": "sits on a tall wooden bar stool and sings {tempo} into a lowered vintage chrome stand microphone in front of her, on a small stage",
+        "band": "sits on a tall wooden bar stool at a lowered vintage chrome stand microphone on a small stage",
+        "move": "her upper body moving with the music: her shoulders roll and dip loosely and she sways {sway} on the stool",
+        "bodies": ["She sways slowly on the stool", "Her shoulders roll and dip slowly", "She leans a little toward the microphone, her shoulders swaying",
+                   "Her head tilts with the melody and her shoulders sway", "She rocks gently on the stool with the beat", "Her shoulders lift and fall with the music"],
+        "steady": ["her left hand resting on her knee", "her left hand on her knee", "her left hand relaxed on her knee"],
+        "free": "right", "hand": {"rest": ["resting on her thigh", "back on her thigh"], "drift": "moving gently with the music",
+                                  "rise": "lifting slowly from her thigh", "open": "lifting from her thigh and opening toward the room",
+                                  "down": "settling back onto her thigh"},
+        "rule": " She stays seated on the stool, and her left hand stays on her knee.",
+        "end": "She sits still on the stool, both hands resting on her knees"},
+    "crooner": {
+        "sing": "leans in to a vintage chrome stand microphone with both hands wrapped around the stand and sings {tempo} on a small stage",
+        "band": "stands close to a vintage chrome stand microphone with both hands wrapped around the stand on a small stage",
+        "move": "her whole body moving with the music: her hips sway {sway} and her shoulders roll and dip loosely",
+        "bodies": ["Her hips sway slowly to the music", "Her shoulders roll and dip slowly", "Her head tilts with the melody and her hips sway",
+                   "Her weight shifts from hip to hip", "She leans in closer to the microphone, her hips swaying", "Her head bows slightly and her hips sway slowly"],
+        "steady": ["both hands wrapped around the stand", "both hands holding the stand at chest height", "both hands on the stand"],
+        "free": None, "strong_hands": "both hands drawing the stand a little toward her",
+        "rule": " Both her hands stay on the stand.",
+        "end": "She stands still at the microphone, both hands on the stand"},
+    "handheld": {
+        "sing": "holds a vintage chrome microphone in her right hand close to her lips, the empty microphone stand beside her, and sings {tempo} on a small stage",
+        "band": "holds a vintage chrome microphone in her right hand, the empty microphone stand beside her, on a small stage",
+        "move": "her whole body moving with the music: her hips sway {sway} from side to side and her shoulders roll and dip loosely",
+        "bodies": STAND_BODIES,
+        "steady": ["her right hand holding the microphone close to her lips", "the microphone in her right hand near her lips",
+                   "her right hand holding the microphone just below her lips"],
+        "free": "left", "hand": SIDE, "rule": " Her right hand keeps the microphone near her lips.",
+        "end": "She lowers the microphone a little and stands still, her left hand loose at her side"},
+    "piano": {
+        "sing": "stands beside a black grand piano with her left hand resting on its closed lid and sings {tempo} into a vintage chrome stand microphone in front of her, on a small stage",
+        "band": "stands beside a black grand piano with her left hand resting on its closed lid, a vintage chrome stand microphone in front of her, on a small stage",
+        "move": "her whole body moving with the music: her hips sway {sway} and her shoulders roll and dip loosely",
+        "bodies": STAND_BODIES,
+        "steady": ["her left hand resting on the piano lid", "her left hand on the piano lid", "her left hand light on the piano lid"],
+        "free": "right", "hand": SIDE, "rule": " Her left hand stays on the piano lid.",
+        "end": "She stands still by the piano, her left hand on its lid, her right hand loose at her side"},
+    "sideon": {  # her back half to the room, her right hand mostly hidden in front of her: no gestures
+        "sing": "stands turned sideways, her back half to the room, looking back over her left shoulder, her left hand on a vintage chrome microphone stand beside her, and sings {tempo} into the microphone on a small stage",
+        "band": "stands turned sideways, her back half to the room, her left hand on a vintage chrome microphone stand beside her, on a small stage",
+        "move": "her body moving gently with the music: her shoulders roll and her hips sway {sway}",
+        "bodies": ["Her shoulders roll slowly", "She sways gently, still turned sideways", "Her head tilts, her eyes back over her shoulder on the room",
+                   "Her hips sway slowly to the music", "She glances back over her shoulder at the room"],
+        "steady": ["her left hand on the stand, her right hand loose in front of her", "her left hand resting on the stand, her right hand still",
+                   "her left hand light on the stand, her right hand loose in front of her"],
+        "free": None, "strong_hands": "her left hand tightening on the stand, her right hand still",
+        "rule": " Her left hand stays on the stand, and she stays turned sideways, looking back over her shoulder.",
+        "end": "She stands still, turned sideways, her left hand on the stand"},
+}
+
+
+def write(song, pieces, wearing, about="", seed=0, poses=None):
+    """{piece name: [line per window]} for pieces {name: (start frame, frames)}; poses {name: pose} picks each piece's
+    profile from POSES (standing if not given)."""
     rng = random.Random(seed)
     up = bool(UPBEAT.search(about or ""))
     tempo = "an upbeat blues song" if up else "a slow blues song"
     sway = "with the beat" if up else "slowly"
-    base_sing = (f"A seasoned blues singer with long wavy blonde hair and round glasses, wearing {wearing}, sings {tempo} into a "
-                 f"vintage chrome stand microphone on a small stage in a dim, smoky lounge. She is relaxed and completely at ease, her "
-                 f"whole body moving with the music: her hips sway {sway} from side to side with the beat and her shoulders roll and dip loosely. ")
-    base_band = (f"A seasoned blues singer with long wavy blonde hair and round glasses, wearing {wearing}, stands at a vintage chrome "
-                 f"stand microphone on a small stage in a dim, smoky lounge while the band plays. Her lips are closed in a soft, contented smile. ")
-    bodies = (["Her hips sway with the beat", "Her weight shifts from hip to hip in time with the music", "Her shoulders bounce lightly with the beat and her hips sway",
-               "Her hips sway from side to side and her shoulders roll with the beat", "Her head nods with the rhythm and her hips sway"] if up else
-              ["Her hips sway slowly to the music", "Her weight shifts onto one hip and her head tilts", "Her shoulders roll and dip slowly and her hips sway from side to side",
-               "Her hips rock slowly", "Her head tilts with the melody and her hips sway", "Her weight shifts from hip to hip",
-               "Her hips sway from side to side and her shoulders roll with the beat", "Her head bows slightly and her hips sway slowly"])
+    who = f"A seasoned blues singer with long wavy blonde hair and round glasses, wearing {wearing}, "
     sing = ["as she sings into the microphone", "as she leans in and sings", "as she sings softly close into the microphone",
             "as she sings with feeling", "as she sings, her eyes looking out over the room"]
-    strong = ["as she pulls back a little from the microphone and sings out strongly", "as she sings out with feeling, her head tilting back slightly"]
+    strong = ["as she sings out strongly", "as she sings out with feeling, her head tilting back slightly"]
     hold = ["as she holds the long note", "as she draws out the long word"]
-    pause = ["In the pause she leans back a little and sways with the band", "In the pause her weight shifts from hip to hip and her shoulders roll with the band",
-             "She sways back from the microphone with the beat, her shoulders dipping"]
-    left = ["her left hand resting lightly on the stand", "her left hand light on the stand", "her left hand loose on the stand", "her left hand on the stand"]
-    band = ["Her left hand rests on the stand and she sways slowly to the band, her head tilting, her right hand loose at her side",
-            "She sways to the music, her eyes looking out over the room, her left hand light on the stand, her right hand drifting with the music",
-            "Her weight shifts from hip to hip as the band plays, her left hand loose on the stand, her right hand at her side",
-            "She listens to the band with a soft smile, her hips swaying, her left hand on the stand, her right hand loose at her side"]
     # Strong lines: the loudest quarter of the song's singing windows (at least 1.3 times her usual level).
     every = {name: [song.state(a, b) for a, b in windows(*p)] for name, p in pieces.items()}
     levels = [lv for sts in every.values() for st, _, lv in sts if st == "sing"]
     loud = max(1.3, float(np.percentile(levels, 75))) if levels else 9.9
     out = {}
     for name, (start, frames) in pieces.items():
-        lines, right, closed, last_body = [], "side", False, None
+        P = POSES[(poses or {}).get(name, "standing")]
+        base_sing = who + P["sing"].format(tempo=tempo) + f" in a dim, smoky lounge. She is relaxed and completely at ease, {P['move'].format(sway=sway)}. "
+        base_band = who + P["band"] + " in a dim, smoky lounge while the band plays. Her lips are closed in a soft, contented smile. "
+        free, H = P["free"], P.get("hand")
+        fh = (lambda what: f"her {free} hand {what}") if free else None
+        rest = (lambda: fh(rng.choice(H["rest"]))) if free else None
+        lines, pos, closed, last_body = [], "rest", False, None
         spans = windows(start, frames)
         states = [("strong" if st == "sing" and lv >= loud else st, h, lv) for st, h, lv in every[name]]
         eyes_left = 1
         for i, ((a, b), (st, held, level)) in enumerate(zip(spans, states)):
+            steady = rng.choice(P["steady"])
             final = b >= song.last + 3 and i == len(spans) - 1
             if st in ("intro", "outro", "band"):
                 if final or (st == "outro" and i >= len(spans) - 1):
-                    line = base_band + ("The music ends. She stands still at the microphone, her left hand on the stand, her right hand loose at her side, "
-                                        "her head bowing slightly, her eyes lowered, her lips closed.") + ONE_HAND + TAIL
+                    line = base_band + f"The music ends. {P['end']}, her head bowing slightly, her eyes lowered, her lips closed."
                 else:
-                    line = base_band + rng.choice(band) + "." + ONE_HAND + TAIL
-                lines.append(line)
-                right, closed = "side", False
+                    sway_line = rng.choice(["she sways slowly to the band, her head tilting", "she listens to the band, her eyes looking out over the room",
+                                            "she moves gently with the music"])
+                    line = base_band + f"{steady[0].upper()}{steady[1:]}, {sway_line}" + (f", {rest()}." if free else ".")
+                lines.append(line + P["rule"] + TAIL)
+                pos, closed = "rest", False
                 continue
-            body = rng.choice([x for x in bodies if x != last_body])
+            body = rng.choice([x for x in P["bodies"] if x != last_body])
             last_body = body
-            lh = rng.choice(left)
             if st == "hold" and held >= 1.6 and eyes_left and i >= 2 and not closed:
                 eyes_left -= 1
                 closed = True
-                line = (f"She closes her eyes, deep in the song, as she holds the long note, her shoulders dipping slowly and her hips rocking "
-                        f"from side to side, {lh}, her right hand drifting with the music.")
-                right = "drift"
+                line = f"She closes her eyes, deep in the song, as she holds the long note, her shoulders dipping slowly, {steady}" + (f", {fh(H['drift'])}." if free else ".")
+                pos = "drift"
             else:
                 nxt = states[i + 1][0] if i + 1 < len(states) else "sing"
-                if st == "strong" and right != "open":
-                    rh, right = "her right hand opening toward the room", "open"
-                elif right == "open":
-                    rh, right = "her right hand drifting down to her side", "side"
-                elif nxt == "strong" and right == "side":
-                    rh, right = "her right hand rising slowly in front of her", "rise"
-                elif st == "hold":
-                    rh, right = "her right hand drifting with the music", "drift"
+                if not free:
+                    hands = P["strong_hands"] if st == "strong" else steady
+                    parts = [hands]
                 else:
-                    rh = rng.choice(["her right hand at her side", "her right hand loose at her side", "her right hand drifting with the music"])
-                    right = "side" if "side" in rh else "drift"
-                act = rng.choice({"sing": sing, "strong": strong, "hold": hold, "pause": pause}[st])
-                opener = "She opens her eyes and her hips sway" if closed else body
+                    if st == "strong" and pos != "open":
+                        hh, pos = fh(H["open"]), "open"
+                    elif pos == "open":
+                        hh, pos = fh(H["down"]), "rest"
+                    elif nxt == "strong" and pos == "rest":
+                        hh, pos = fh(H["rise"]), "rise"
+                    elif st == "hold":
+                        hh, pos = fh(H["drift"]), "drift"
+                    else:
+                        if rng.random() < 0.6:
+                            hh, pos = rest(), "rest"
+                        else:
+                            hh, pos = fh(H["drift"]), "drift"
+                    parts = [steady, hh]
+                act = rng.choice({"sing": sing, "strong": strong, "hold": hold, "pause": sing}[st])
+                opener = "She opens her eyes and moves with the music" if closed else body
                 closed = False
-                line = (f"{act[0].upper()}{act[1:]}, {lh}, {rh}." if st == "pause" else f"{opener} {act}, {lh}, {rh}.")
-            lines.append(base_sing + line + ONE_HAND + TAIL)
+                line = f"{opener} {act}, " + ", ".join(parts) + "."
+            lines.append(base_sing + line + P["rule"] + TAIL)
         assert len(lines) == len(spans) and all("\n" not in x for x in lines)
         out[name] = lines
     return out

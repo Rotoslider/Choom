@@ -14,7 +14,8 @@ new songs arrive). Run with Wan2GP's Python from its app folder:
     cd ~/pinokio/api/wan2gp/app && venv/bin/python <hologram>/tools/songs/catalog_scan.py "~/Music/YouTube_Music/Velvet Voice" [--limit N]
     ... catalog_scan.py --reclassify   (decide every song again from what is stored, after a rule changes)
     ... catalog_scan.py --grit         (measure how rough each kept voice is, then decide them all again)
-Songs Donny has heard and scratched go in songs/skip.json ({id: why}).
+Songs Donny has heard and scratched go in songs/skip.json ({id: why}); who sings a song, by his ear, in
+songs/heard.json ({id: "woman" | "man" | "duet" | "instrumental"}).
 """
 import json
 import os
@@ -73,6 +74,7 @@ def said(entry):
 
 
 SKIP = SONGS / "skip.json"  # {song id: why}: songs Donny has heard and taken off her list
+HEARD = SONGS / "heard.json"  # {song id: "woman" | "man" | "duet" | "instrumental"}: by Donny's ear (beats the description and pitch)
 
 
 def verdict(entry, skip=None):
@@ -80,18 +82,21 @@ def verdict(entry, skip=None):
     skip = skip if skip is not None else (json.loads(SKIP.read_text()) if SKIP.exists() else {})
     if entry.get("id") in skip:
         return False, skip[entry["id"]], "Donny"
+    heard = json.loads(HEARD.read_text()) if HEARD.exists() else {}
     if entry["seconds"] > MAX_S:
         return False, "too long: a mix, collection or album", "length"
     if entry["seconds"] < MIN_S:
         return False, "too short", "length"
     if INSTRUMENTAL.search(entry["title"]):
         return False, "instrumental, by its name", "name"
-    who = said(entry)
+    who = heard.get(entry.get("id")) or said(entry)
+    if who == "instrumental":
+        return False, "no vocals, by Donny's ear", "Donny's ear"
     if who == "duet":
         return False, "a duet (for later)", "description"
+    # A rough voice set a song aside while songs were sung in her converted voice (she came out strained in
+    # it). With the singer's own voice it only earns a note (Donny, Dec 9).
     pitched = entry.get("pitched")
-    if pitched is not None and pitched < 0.2:
-        return False, "a gravelly voice: hers comes out strained in it", "voice roughness"
     rough = pitched is not None and pitched < 0.3
     if who == "man":
         # Her voice an octave up on a man's song stays on his notes (Then You Left: 99.6% within a semitone), but a
@@ -100,7 +105,8 @@ def verdict(entry, skip=None):
     if entry.get("voice") == "instrumental":
         return False, "hardly any voice", "voice"
     if who == "woman":
-        return True, "", "description (a bit gritty, worth a listen)" if rough else "description"
+        how = "Donny's ear" if entry.get("id") in heard else "description"
+        return True, "", f"{how} (a bit gritty, worth a listen)" if rough else how
     if entry.get("voice") == "woman":
         return True, "", "pitch only (worth a listen)"
     if entry.get("voice") == "man":

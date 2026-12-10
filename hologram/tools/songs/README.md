@@ -69,11 +69,10 @@ write `songs/catalog.json` and `songs/catalog.md`:
 - the first lines of its lyrics, so a Choom can choose by them.
 
 Mixes, collections and albums (over 10 minutes), instrumentals and duets are set aside, each with the
-reason. A man's song fits too, because she sings in her own voice (below): his melody an octave up keeps
-every note in the band's key. His words may be a man's, so she checks the first lines before she picks
-it. `catalog_scan.py --reclassify` decides every song again after a rule changes, without separating the
-vocals again. On Dec 9, of Velvet Voice's 211:
-- 179 fit (14 of them a man's songs);
+reason. Men's songs are set aside too: the songs keep the singer's own voice (below), and her converted
+voice an octave up sounded hollow and warbly. `catalog_scan.py --reclassify` decides every song again after
+a rule changes, without separating the vocals again. On Dec 9, of Velvet Voice's 211:
+- 165 fit, all sung by women;
 - 19 are mixes or albums, 9 are instrumentals or nearly so;
 - 4 are duets, for later. Duets are for later: LongCat 1.6 can drive two
 people in one frame from two voice tracks (`speakers_locations`), and Wan2GP can split two singers.
@@ -85,35 +84,66 @@ where they stopped (state in `songs/<id>/job.json`, log in `job.log`). Run with 
 (OpenCV, MediaPipe, SciPy, soundfile, librosa). It calls Wan2GP, Seed-VC, Whisper (the tower's venv) and
 Forge in their own Pythons.
 
-    .venv-songs/bin/python tools/songs/job.py new <id> --picture START.png --wearing "a midnight blue velvet off-the-shoulder gown with long sleeves"
+    .venv-songs/bin/python tools/songs/job.py new <id>                       # velvet gown, views picked for her
+    .venv-songs/bin/python tools/songs/job.py new <id> --views stool,piano,crooner   # or the views in order
     setsid nohup .venv-songs/bin/python tools/songs/job.py run <id> > /dev/null 2>&1 &
     .venv-songs/bin/python tools/songs/job.py status <id>
     .venv-songs/bin/python tools/songs/job.py approve <id>      # after his review: onto the glass
 
-1. **audio:** her lead, separated and taken from the centre of the stereo vocals (backing singers are
-   spread wide), converted to her voice (Seed-VC take E; a man's song an octave up). It goes over the band
-   and the backing singers in the clearer mix. Her unprocessed voice, gated, is the drive track for her
-   lips.
+1. **audio:** the song as it is, in the singer's own voice. The lead is separated and taken from the
+   centre of the stereo vocals (backing singers are spread wide); gated, it drives her lips. (`--voice her`
+   converts the lead to her voice with Seed-VC instead; not good enough yet, below.)
 2. **words:** Whisper large-v3 word timings, from the original lead (clearer words, the same timing).
-3. **lines:** `lines.py` writes one line per window by the rules from "Just The Echo"; ~90-s pieces
-   overlapping 3.6 s.
+3. **lines:** the song is split into pieces of about 70 s (90 s at most), overlapping 3.6 s, each seam slid
+   up to 8 s onto the longest pause in the singing. Each piece gets a view (below), and `lines.py` writes
+   one line per window by the rules from "Just The Echo", worded for that view's hands.
 4. **render:** every window its own seed (`run_wgp.py`), a warm-up job first, each piece's voice 0.2 s past
    its video. A piece with specks or black frames is rendered again with a new seed (twice at most).
 5. **hands:** the hand counter on every piece. A third hand gets a patch from the piece's own frame, from
    two seconds before to three after, re-rolled once if needed.
-6. **join:** `joins.py` places every join where the takes agree over the whole dissolve, with the sliding
-   blend, face-lined where her head sits differently.
+6. **join:** the candle flicker on each piece (found from its own picture), then `joins.py`. Between two
+   views: a plain one-second dissolve in the pause. A patch, or two pieces in the same view: placed where the
+   takes agree over the whole dissolve, with the sliding blend, face-lined where her head sits differently.
 7. **finish:**
-   - the candle flicker;
    - the hand, eye and lip checks;
    - `~/Videos/Glass shows/Genesis - <title>.mp4`, the lyrics `.srt` and a YouTube description.
 
-**Start pictures.** Her eyes, pose and framing follow the start picture for the whole song, so songs in the same
-stage outfit would all look alike (Donny, Dec 9). `variations.py` makes Klein edits of the outfit's full-size
-lounge picture, each changing one thing. Her left hand stays on the stand and her eyes open, and her face stays
-calm (a smiling start picture keeps her smiling through the song). Klein couldn't put one hand on her hip: it
-put both there every time. The kept set lives in `songs/pictures/<outfit>/set.json`. For the velvet gown it has
-four pictures: original, turn, hair and bluelight. `job.py new <id>` takes the one used least.
+**Views (start pictures).** LongCat is made for talking heads and barely moves her, so her pose, eyes and
+framing follow the start picture for a whole piece. Songs in the same stage outfit would all look alike
+(Donny, Dec 9), and a new hairdo or light wasn't enough: the four first variations looked like one picture.
+So every piece of a song gets a physically different view, with a dissolve between them, like a music
+video cutting between cameras. `variations.py --poses` makes them with Klein from the outfit's full-size
+lounge picture: same gown, same amber lounge, her eyes open and her face calm (a smiling picture keeps her
+smiling all song), her face placed where the first song's picture has it. The kept set lives in
+`songs/pictures/<outfit>/set.json`. For the velvet gown there are six, his picks of Dec 9:
+
+| View | Pose | Her hands, as every line says |
+|---|---|---|
+| standing | at the stand, Just The Echo's picture | left on the stand, right free (gestures) |
+| stool | seated on a tall bar stool, the stand lowered | left on her knee, right on her thigh (gestures) |
+| crooner | leaning in, the stand tilted toward her | both on the stand (no gestures) |
+| handheld | the microphone off the stand, at her chin | right holds the microphone, left free (gestures) |
+| piano | beside a grand piano | left on its lid, right free (gestures) |
+| sideon | her back half to the room, looking back over her shoulder | left on the stand, right hidden (no gestures) |
+
+A line that says a hand is somewhere the picture doesn't have it grows a third hand, so the hands for each
+view are fixed in `lines.py` (`POSES`). A new view needs a profile there with the same name. Side-on is
+`middle_only`: Donny felt it isn't for a whole song, so it never opens a song. `job.py` gives each piece
+the view used least, never the same twice in a row, unless `--views` names them. She can't stand up from
+the stool in LongCat; going from the stool to standing is a change of view.
+
+**Her lounge closet.** Each folder in `songs/pictures/` is one stage outfit, and together they're her lounge
+closet (Donny, Dec 9: stage clothes get their own closet, apart from the clothes she wears on the glass).
+`set.json` says whose it is (`choom`), what she calls it (`name`), what it is (`wearing`), the views and her
+words for them (`pictures`, `view_words`), the songs sung in it (`used`, filled in by `job.py`), and
+`regular`: the outfit of the same clothes in her regular closet, once one is built in the Studio, so it
+shows up in both. The glass reads the folders (`tools/closet.py lounge`): `glass_closet` lists them, and
+asking about "lounge" gives the closet, its views and her songs. A new stage outfit: a full-size lounge
+picture of her in it, `variations.py --poses` for the views, his pick of the takes, and a `set.json` like
+velvet's.
+
+Klein couldn't put one hand on her hip: it put both there every time. The hair, turn and blue-light edits
+he turned down are in `velvet/old/` (the blue light didn't fit the amber lounge).
 
 `approve` makes the glass clip (816x1088, 24 fps, soft edges), her cut-out and depth relief
 (`make_song.py`). It adds the clip to her Studio project with its name in her closet, then relaunches the
@@ -132,15 +162,21 @@ glass when it's quiet.
 
   The eyes-open edit follows either way.
 - **The overnight job does the rest:**
-  - her voice for the song (below);
-  - steps 2 to 9;
+  - steps 2 to 9, in the singer's own voice (her own isn't ready, below);
+  - a different view for every piece, with a dissolve in a pause between them;
   - movement lines written from the lyrics by the rules above;
   - the hand and speck checks with automatic patches;
   - a YouTube copy and a lyrics .srt.
 - **His review:** Donny watches it in the morning, then it goes on the glass or gets a patch night.
 - **Not caught by any check yet:** a white puff like the one at 1:35.
 
-## Her own voice (Dec 9)
+## Her own voice (Dec 9): not ready, the songs keep the singer's
+
+**Where it stands:** a minute of "Then You Left" in her voice, an octave up, sounded "hollow… the range all
+over the place, like a poor filter or a cassette left in the sun" (Donny, Dec 9), and a minute of a woman's
+song ("Ashtray Confessions", no shift) was made to compare; he judged the voice not ready. So `job.py` keeps
+the singer's own voice, and the men's songs are off her list. What follows is how it was tried, for another
+day (a better singing model, or a longer sample of her).
 
 Seed-VC (`~/projects/seed-vc`, its own venv, torch 2.10 cu130) converts a singer's separated vocals into
 another voice, keeping the melody, from a short sample. Its `inference.py` saves with soundfile here,
@@ -163,7 +199,8 @@ her converted lead over the band:
 - a +4 dB lift from 2 to 6 kHz, where consonants live;
 - gentle compression;
 - her lead 2 dB above the original lead's level;
-- only a short reverb (0.7 s, 7% wet). The first mix's long reverb made her words muddy.
+- only a short reverb (0.5 s, 5% wet). The first mix's long reverb made her words muddy, and her voice
+  followed his reverb tails like a whammy bar until it was kept under his lead (`follow()`).
 
 The recipe is in `songs/voice/genesis.json` too. Even so, Whisper misses about twice as many of her words
 as the original singer's (13% against 6% in the full mix).
@@ -171,6 +208,8 @@ as the original singer's (13% against 6% in the full mix).
 A gravelly lead doesn't work: "That's My Kind of Night" came out strained in her voice, even though its
 description says "smooth lounge blues". The song list measures how rough each voice is (`--grit`: pYIN
 voicing and spectral flatness over the loud stretches):
-- under 0.2 is set aside;
-- under 0.3 is kept and marked "a bit gritty, worth a listen";
-- songs Donny has scratched by ear go in `songs/skip.json`.
+- under 0.3 is marked "a bit gritty, worth a listen". Under 0.2 used to set a song aside, while songs were
+  sung in her converted voice; with the singer's own voice it's only a note (Dec 9);
+- songs Donny has scratched by ear go in `songs/skip.json`, and who sings a song by his ear (woman, man,
+  duet or instrumental: Rain Blues has no vocals at all) in `songs/heard.json`. His ear beats the
+  description and the pitch.

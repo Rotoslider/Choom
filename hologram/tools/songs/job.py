@@ -2,7 +2,10 @@
 """One song for the glass, from the song list to a finished, checked video for Donny's morning review (Dec 2026).
 What each stage does and why is in README.md; this runs them in order, each picking up where it stopped.
 
-    job.py new <song id> [--outfit velvet]      (her least-used start picture for that outfit, songs/pictures/<outfit>/)
+    job.py new <song id> [--outfit velvet] [--views stool,crooner,piano] [--voice song|her]
+                                                (a view per ~90-s piece from that outfit's start pictures,
+                                                 songs/pictures/<outfit>/set.json, least used unless --views;
+                                                 the singer's own voice unless --voice her)
     job.py new <song id> --picture START.png --wearing "a midnight blue velvet off-the-shoulder gown with long sleeves"
     job.py run <song id> [--only STAGE] [--test SECONDS]
     job.py status <song id>
@@ -32,7 +35,7 @@ HERE = Path(__file__).resolve().parent
 HOLO = HERE.parents[1]
 sys.path.insert(0, str(HOLO / "studio"))
 sys.path.insert(0, str(HERE))
-from config import CLIPS, WORKSPACE  # noqa: E402
+from config import CLIPS, SHEETS, WORKSPACE  # noqa: E402
 import lines as L  # noqa: E402
 
 SONGS = WORKSPACE / "songs"
@@ -161,6 +164,7 @@ def clearer(x, mix):
 def stage_audio(job):
     e = job.s["song"]
     voice = json.loads((SONGS / "voice/genesis.json").read_text())
+    own = job.s.get("voice", "song") == "song"  # Donny, Dec 9: her converted voice isn't ready; the singer's own for now
     start = 0.0
     if job.test:
         start = max(0.0, e.get("first_sung", 0) - 1.0)
@@ -172,6 +176,15 @@ def stage_audio(job):
     lead = centre(vocals)
     back = vocals - lead[:, None]
     write(job.p("lead.wav"), lead)
+    ffmpeg("-i", job.p("lead.wav"), "-ac", 1, "-ar", 16000, job.p("lead_16k.wav"))
+    if own:
+        # The song as it is, and her lips driven by the singer's lead (the centre of the vocals; backing singers are
+        # spread wide), gated so faint leaks don't move them.
+        shutil.copy(job.p("song.wav"), job.p("mix.wav"))
+        drive = gate(lead)
+        write(job.p("drive.wav"), drive / max(1e-9, np.abs(drive).max()) * 0.9)
+        shutil.copy(job.p("lead_16k.wav"), job.p("her_16k.wav"))
+        return job.done("audio", seconds=round(len(band) / SR, 2), voice="song", start=start)
     shift = voice["semitones"]["man" if "octave" in (e.get("by") or "") else "woman"]
     sv = voice["seedvc"]
     run(job, [SEED_PY, "inference.py", "--source", job.p("lead.wav"), "--target", SONGS / "voice" / voice["reference"],
@@ -194,9 +207,8 @@ def stage_audio(job):
     write(job.p("mix.wav"), mix)
     drive = gate(her)
     write(job.p("drive.wav"), drive / max(1e-9, np.abs(drive).max()) * 0.9)
-    ffmpeg("-i", job.p("lead.wav"), "-ac", 1, "-ar", 16000, job.p("lead_16k.wav"))
     ffmpeg("-i", job.p("her_lead.wav"), "-ac", 1, "-ar", 16000, job.p("her_16k.wav"))
-    job.done("audio", seconds=round(len(mix) / SR, 2), shift=shift, start=start)
+    job.done("audio", seconds=round(len(mix) / SR, 2), voice="her", shift=shift, start=start)
 
 
 # ---------------------------------------------------------------- words, from the original lead (clearer words, same times)
@@ -228,17 +240,34 @@ def stage_words(job):
 
 # ---------------------------------------------------------------- the pieces and her lines
 
-def plan_pieces(frames, test=False):
+def plan_pieces(frames, test=False, words=()):
+    """Pieces of about 70 s (at most 28 windows, ~90 s; they overlap by 3.6 s), evenly split, then each seam slid up to
+    8 s onto the longest pause between sung words near it (a change of view between pieces goes in that pause), as far
+    as every piece still fits. 70 s rather than 90 leaves the seams room to move, and gives a 4-minute song four views."""
     size, overlap = (253, 90) if test else (PIECE, OVERLAP)
-    pieces, start, k = {}, 0, 1
-    while True:
-        left = frames - start
-        if left <= size:
-            n = 93 + 80 * max(0, math.ceil((left - 93) / 80))
-            pieces[f"P{k}"] = (start, n)
-            return pieces
-        pieces[f"P{k}"] = (start, size)
-        start, k = start + size - overlap, k + 1
+    win = lambda n: 93 + 80 * max(0, math.ceil((n - 93) / 80))  # noqa: E731  (whole windows)
+    target = size if test else int(size * 0.78)
+    n = 1 if frames <= size else math.ceil((frames - overlap) / (target - overlap))
+    ts = sorted(t for w in words for t in (w["start"], w["end"]))
+    pieces, start = {}, 0
+    for i in range(1, n):
+        rem = n - i + 1
+        ideal = start + (frames - start) / rem
+        lo = max(ideal - 8 * FPS, frames - ((rem - 1) * (size - overlap) + overlap) + overlap / 2, start + 93)
+        hi = min(ideal + 8 * FPS, start + size - overlap / 2)
+        best, c = 0.0, ideal
+        for a, b in zip(ts, ts[1:]):
+            mid = (a + b) / 2 * FPS
+            if lo <= mid <= hi and b - a >= 0.6 and not any(w["start"] < b and w["end"] > a for w in words):
+                # the longest pause wins; nearer the even split breaks a near-tie
+                score = (b - a) - abs(mid - ideal) / (8 * FPS) * 0.3
+                if score > best:
+                    best, c = score, mid
+        c = int(round(c))
+        pieces[f"P{i}"] = (start, min(size, win(c + overlap // 2 - start)))
+        start = c - overlap // 2
+    pieces[f"P{n}"] = (start, win(frames - start))
+    return pieces
 
 
 def loudness(path, step=0.1):
@@ -248,11 +277,42 @@ def loudness(path, step=0.1):
     return np.where(20 * np.log10(lv + 1e-12) > -45, lv, 0.0)
 
 
+def pick_views(job, names):
+    """{piece: {"pose", "picture"}}: from the outfit's start pictures (songs/pictures/<outfit>/set.json), the ones used
+    least, never the same view twice in a row (Donny, Dec 9: a view per piece, with a dissolve between). A job made
+    with --picture keeps that one picture (standing) for every piece."""
+    if not job.s.get("outfit"):
+        return {k: {"pose": job.s.get("pose", "standing"), "picture": job.s["picture"]} for k in names}
+    sdir = SONGS / "pictures" / job.s["outfit"]
+    st = json.loads((sdir / "set.json").read_text())
+    wanted = job.s.get("views_wanted") or []
+    out, last = {}, None
+    for i, k in enumerate(names):
+        if i < len(wanted) and wanted[i] in st["pictures"]:
+            pose = wanted[i]
+        else:
+            # "middle_only" views (side-on, Donny Dec 9: not for a whole song) never open a song or carry it alone.
+            ok = [p for p in st["pictures"] if p != last and not (i == 0 and p in st.get("middle_only", []))]
+            pose = min(ok, key=lambda p: (len(st["used"].get(p, [])) + sum(v["pose"] == p for v in out.values()), list(st["pictures"]).index(p)))
+        out[k] = {"pose": pose, "picture": str(sdir / st["pictures"][pose])}
+        last = pose
+    if not job.test:
+        for v in out.values():
+            st["used"].setdefault(v["pose"], []).append(job.sid)
+        (sdir / "set.json").write_text(json.dumps(st, indent=1))
+    return out
+
+
 def stage_lines(job):
     frames = int(round(job.s["stages"]["audio"]["seconds"] * FPS))
-    pieces = plan_pieces(frames, bool(job.test))
-    song = L.Song(json.loads(job.p("words.json").read_text()), loudness(job.p("drive.wav")))
-    lines = L.write(song, pieces, job.s["wearing"], job.s["song"].get("about", ""), seed=sum(map(ord, job.sid)))
+    words = json.loads(job.p("words.json").read_text())
+    pieces = plan_pieces(frames, bool(job.test), words)
+    if not isinstance(job.s.get("views"), dict) or set(job.s["views"]) != set(pieces):
+        job.s["views"] = pick_views(job, list(pieces))
+    job.log("views:", {k: v["pose"] for k, v in job.s["views"].items()})
+    song = L.Song(words, loudness(job.p("drive.wav")))
+    lines = L.write(song, pieces, job.s["wearing"], job.s["song"].get("about", ""), seed=sum(map(ord, job.sid)),
+                    poses={k: v["pose"] for k, v in job.s["views"].items()})
     job.s["pieces"] = {k: list(v) for k, v in pieces.items()}
     job.p("lines.json").write_text(json.dumps(lines, indent=1))
     job.done("lines", pieces=len(pieces), windows=sum(len(v) for v in lines.values()))
@@ -341,13 +401,13 @@ def check(path, frames):
 def stage_render(job):
     lines = json.loads(job.p("lines.json").read_text())
     pieces = {k: tuple(v) for k, v in job.s["pieces"].items()}
-    picture = job.s["picture"]
+    pic = {k: v["picture"] for k, v in job.s["views"].items()}
     have = job.s.setdefault("rendered", {})
     for rnd, seed in enumerate((777, 1777, 2777)):
         todo = [k for k in pieces if not have.get(k, {}).get("ok")]
         if not todo:
             break
-        got = render(job, f"r{rnd}", [(k, *pieces[k], lines[k], picture) for k in todo], seed)
+        got = render(job, f"r{rnd}", [(k, *pieces[k], lines[k], pic[k]) for k in todo], seed)
         for k, f in got.items():
             r = check(f, pieces[k][1])
             r.update(file=f.name, seed=seed)
@@ -431,12 +491,24 @@ def stage_hands(job):
 
 # ---------------------------------------------------------------- join, finish
 
+def flickered(job, video, picture):
+    """The candle flicker, found from the view's own start picture (the candles sit elsewhere in each pose)."""
+    out = job.p(Path(video).stem + "_flicker.mp4")
+    if not out.exists():
+        run(job, [sys.executable, HERE / "flicker.py", picture, video, out], logname="flicker.log")
+    return out
+
+
 def stage_join(job):
     import joins
-    pieces = {k: (tuple(v), job.p(job.s["rendered"][k]["file"])) for k, v in job.s["pieces"].items()}
-    patches = {n: ((p["k0"], p["frames"]), job.p(p["file"]), tuple(p["bad"])) for n, p in job.s.get("patches", {}).items() if p.get("file")}
+    views = job.s["views"]
+    pieces = {k: (tuple(v), flickered(job, job.p(job.s["rendered"][k]["file"]), views[k]["picture"]), views[k]["pose"])
+              for k, v in job.s["pieces"].items()}
+    patches = {n: ((p["k0"], p["frames"]), flickered(job, job.p(p["file"]), views[p["piece"]]["picture"]), tuple(p["bad"]))
+               for n, p in job.s.get("patches", {}).items() if p.get("file")}
     total = int(round(job.s["stages"]["audio"]["seconds"] * FPS))
-    plan = joins.build(pieces, patches, total, job.p("mix.wav"), job.p("song_raw.mp4"), log=job.log)
+    plan = joins.build(pieces, patches, total, job.p("mix.wav"), job.p("song.mp4"), log=job.log,
+                       words=json.loads(job.p("words.json").read_text()))
     job.done("join", plan=plan)
 
 
@@ -461,11 +533,18 @@ def srt(words, path):
     Path(path).write_text("\n".join(out))
 
 
+VIEW_WORDS = {"standing": "at the microphone", "stool": "on a bar stool", "crooner": "leaning in to the microphone",
+              "handheld": "microphone in hand", "piano": "by the piano", "sideon": "looking back over her shoulder"}
+
+
 def stage_finish(job):
     e = job.s["song"]
-    raw, flick = job.p("song_raw.mp4"), job.p("song_flicker.mp4")
-    run(job, [sys.executable, HERE / "flicker.py", job.s["picture"], raw, flick], logname="finish.log")
-    left = hands3(job, raw, 5)
+    raw = flick = job.p("song.mp4")
+    # A change of view dissolves two poses for a second (four hands for a moment): not a third hand. Nor is a
+    # lone frame, which is a misread (the Ashtray test, Dec 9: one hand on the microphone, read twice).
+    views = [(s, s + n_) for s, _, _, how, n_ in job.s["stages"]["join"]["plan"] if how == "view"]
+    found = [f for f in hands3(job, raw, 5) if not any(a <= f < b for a, b in views)]
+    left = [f for r in runs_of(found, 10) for f in range(r[0], r[1] + 1, 5)]
     eyes = subprocess.run([sys.executable, HERE / "eyecheck.py", raw], capture_output=True, text=True).stdout.strip().split("\n")[-1]
     subprocess.run([sys.executable, HERE / "lipcheck.py", raw, job.p("her_16k.wav"), job.p("words.json"), job.p("lips")],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -480,12 +559,18 @@ def stage_finish(job):
     if not job.test:
         srt(json.loads(job.p("words.json").read_text()), VIDEOS / f"{title} - lyrics.srt")
         credit = e.get("artist") or "Velvet Voice"
+        her = job.s.get("voice") == "her"
+        poses = [v["pose"] for v in job.s["views"].values()]
+        pictures = ("one picture of her at the microphone" if len(set(poses)) == 1 else
+                    f"{len(set(poses))} pictures of her on stage (" + ", ".join(dict.fromkeys(VIEW_WORDS.get(p, p) for p in poses)) + ")")
         (VIDEOS / f"{title} - YouTube description.txt").write_text(
             f"TITLE\nGenesis sings \"{title}\" (AI lounge singer made with LongCat Avatar)\n\nDESCRIPTION\n"
-            f"Genesis is one of my AI companions. Here she sings \"{title}\" in her own voice, in a candle-lit lounge.\n\n"
-            "How it was made, all on my home PC: the singer's voice, separated from the music, was turned into hers (Seed-VC); "
-            "LongCat Avatar 1.6 in Wan2GP turned one picture of her at the microphone and her voice into the video, with a line of "
-            "movement for every three seconds of the song; it was rendered in pieces and joined where her poses matched, and the "
+            f"Genesis is one of my AI companions. Here she sings \"{title}\"" + (" in her own voice" if her else "") + ", in a candle-lit lounge.\n\n"
+            "How it was made, all on my home PC: " + ("the singer's voice, separated from the music, was turned into hers (Seed-VC); " if her else
+            "the singer's voice was separated from the music to move her lips; ") +
+            f"LongCat Avatar 1.6 in Wan2GP turned {pictures} and the voice into the video, with a line of "
+            "movement for every three seconds of the song; it was rendered in pieces and joined " +
+            ("in the pauses, " if len(set(poses)) > 1 else "where her poses matched, ") + "and the "
             "candle flicker was added afterwards. No one was filmed.\n\n"
             f"Music: \"{title}\" by {credit}. All credit for the song goes to them.\n{e.get('source', '')}\n\nLyrics are in the subtitles (CC button).\n")
     job.done("finish", video=str(VIDEOS / f"{name}.mp4"), **report)
@@ -503,7 +588,7 @@ def stage_approve(job):
     xs, ys = np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32)
     ramp = lambda d, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((d - a) / (b - a), 0, 1))  # noqa: E731
     mask = (ramp(ys, 4, 70) * ramp(H - 1 - ys, 6, 110))[:, None] * ramp(np.minimum(xs, W - 1 - xs), 6, 100)[None, :]
-    flick = job.p("song_flicker.mp4")
+    flick = job.p("song.mp4")
     dec = subprocess.Popen(["ffmpeg", "-v", "error", "-nostdin", "-i", str(flick), "-vf", "crop=816:1088:8:8,fps=24", "-f", "rawvideo",
                             "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE)
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", "24", "-i", "-",
@@ -520,17 +605,36 @@ def stage_approve(job):
     dec.wait()
     run(job, ["env", f"U2NET_HOME={WAN / 'ckpts/rembg'}", WAN_PY, HOLO / "tools/make_alive_masks.py", "genesis", src], cwd=HOLO, logname="approve.log")
     run(job, [FORGE_PY, HOLO / "tools/make_song.py", "genesis", src], cwd=HOLO, logname="approve.log")
+    song_sheet(src)
     from project import editing, set_move_name
     with editing("genesis") as proj:
         name = src.stem
         proj.add_clip(name, status="kept", model="longcat_avatar_v1_6", note=f"A song (tools/songs/job.py, {time.strftime('%b %d %Y')}).",
-                      action=f"She sings \"{e['title']}\" in the lounge, in her own voice.")
+                      action=f"She sings \"{e['title']}\" in the lounge" + (", in her own voice." if job.s.get("voice") == "her" else "."))
         if name not in proj.sequence:
             proj.sequence.append(name)
     about = (e.get("about") or "").split(" — ")[-1].split(". ")[0][:160]
     set_move_name(sid, e["title"], f"a song by {e.get('artist') or 'Velvet Voice'}" + (f": {about}" if about else "") + f"; you sing it in the lounge, in {job.s['wearing']}")
     subprocess.run([str(HOLO / "tools/relaunch_when_quiet.sh")], cwd=HOLO)
     job.done("approve", clip=src.name)
+
+
+def song_sheet(clip):
+    """The Studio's strip for a song's tile (its songs row in the Glass tab): eight frames across the song,
+    1692x276 like the check sheets."""
+    cap = cv2.VideoCapture(str(clip))
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    tiles = []
+    for i in range(8):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(n * (i + 0.5) / 8))
+        ok, x = cap.read()
+        if ok:
+            h, w = x.shape[:2]
+            ch = min(h, int(w * 276 / 211))  # the glass frame is a little narrower than a tile: trim the bottom
+            tiles.append(cv2.resize(x[:ch], (211, 276), interpolation=cv2.INTER_AREA))
+    if tiles:
+        strip = np.hstack(tiles + [np.zeros((276, 1692 - 211 * len(tiles), 3), np.uint8)])
+        cv2.imwrite(str(SHEETS / f"{Path(clip).stem}.jpg"), strip, [cv2.IMWRITE_JPEG_QUALITY, 85])
 
 
 # ---------------------------------------------------------------- command line
@@ -541,6 +645,8 @@ def main():
     ap.add_argument("sid")
     ap.add_argument("--picture")
     ap.add_argument("--outfit", default="velvet")
+    ap.add_argument("--voice", default="song", choices=["song", "her"])
+    ap.add_argument("--views", help="the pieces' views in order, e.g. stool,standing,crooner (default: least used)")
     ap.add_argument("--wearing")
     ap.add_argument("--only")
     ap.add_argument("--test")
@@ -553,21 +659,19 @@ def main():
             sys.exit(f"{e['title']} isn't on her list: {e['why']}")
         job.dir.mkdir(parents=True, exist_ok=True)
         pic = job.p("start.png")
-        wearing = a.wearing
+        wearing, outfit = a.wearing, None
         if a.picture:
             shutil.copy(a.picture, pic)
         else:
-            # Her start pictures for this stage outfit (songs/pictures/<outfit>/set.json): the one used least, so songs in
-            # the same outfit don't all look alike (Donny, Dec 9).
-            sdir = SONGS / "pictures" / a.outfit
-            st = json.loads((sdir / "set.json").read_text())
-            name = min(st["pictures"], key=lambda n: (len(st["used"].get(n, [])), list(st["pictures"]).index(n)))
-            shutil.copy(sdir / st["pictures"][name], pic)
-            if not a.test:
-                st["used"].setdefault(name, []).append(a.sid)
-                (sdir / "set.json").write_text(json.dumps(st, indent=1))
+            # A view per piece from this stage outfit's start pictures (songs/pictures/<outfit>/set.json), picked in the
+            # lines stage once the pieces are known.
+            outfit = a.outfit
+            have = sorted(f.parent.name for f in (SONGS / "pictures").glob("*/set.json"))
+            if outfit not in have:
+                sys.exit(f"{outfit!r} isn't in her lounge closet (songs/pictures/<outfit>/set.json): {', '.join(have)}")
+            st = json.loads((SONGS / "pictures" / outfit / "set.json").read_text())
             wearing = wearing or st["wearing"]
-            job.log(f"start picture: {a.outfit} / {name}")
+            shutil.copy(SONGS / "pictures" / outfit / st["pictures"][next(iter(st["pictures"]))], pic)
         if a.test:  # a test starts a second before her first sung word
             words = (SONGS / "catalog_voices" / f"{a.sid}.wav")
             import librosa
@@ -575,7 +679,8 @@ def main():
             lv = np.array([rms(y[i:i + 1600]) for i in range(0, len(y), 1600)])
             sung = np.convolve(lv > np.percentile(lv, 95) * 0.35, np.ones(20) / 20, "valid") > 0.6
             e = {**e, "first_sung": float(np.argmax(sung) * 0.1)}
-        job.s = {"sid": a.sid, "song": e, "picture": str(pic), "wearing": wearing, "test": a.test, "created": time.strftime("%Y-%m-%d %H:%M")}
+        job.s = {"sid": a.sid, "song": e, "picture": str(pic), "wearing": wearing, "outfit": outfit, "voice": a.voice,
+                 "views_wanted": a.views.split(",") if a.views else [], "test": a.test, "created": time.strftime("%Y-%m-%d %H:%M")}
         job.save()
         return job.log("new job:", e["title"], "->", job.dir)
     if a.cmd == "status":
