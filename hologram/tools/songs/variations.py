@@ -32,7 +32,50 @@ VARIATIONS = {
     "bluelight": "Blue rim light: a soft blue rim light from behind her outlines her hair and shoulders, mixing with the warm "
                  "amber spotlight, her right hand loose at her side; " + KEEP,
 }
+# Physically different poses (Donny, Dec 9: hair and light alone looked the same; LongCat barely moves, so the start
+# picture has to carry the difference). Same gown, same amber lounge.
+KEEP_ROOM = ("keep the dim smoky lounge, the warm amber spotlight from above, the candles on the tables behind her, the haze, her "
+             "midnight blue velvet off-the-shoulder gown, her face, her round glasses and her long wavy blonde hair exactly the same; "
+             "her face calm and soft, not smiling, her eyes open.")
+POSES = {
+    "stool": "Seated on a stool: change her pose: she now sits on a tall wooden bar stool at the microphone, the chrome microphone "
+             "stand lowered to her height in front of her, her left hand resting on the stand, her right hand resting on her knee, "
+             "her legs crossed so the slit of her gown falls open at the knee; " + KEEP_ROOM,
+    "crooner": "Leaning in: change her pose: she leans toward the microphone with both hands wrapped around the chrome stand at chest "
+               "height, the stand tilted slightly toward her, her chin up and her eyes wide open, looking straight out over the room "
+               "past the microphone (not down); " + KEEP_ROOM,
+    "handheld": "Microphone in her hand: change her pose: she has lifted the microphone off its stand and holds it in her right "
+                "hand at chin height, a little below her lips, her left hand loose at her side, the empty chrome stand standing "
+                "beside her; " + KEEP_ROOM,
+    "piano": "By the piano: change the stage a little and her pose: a black grand piano stands behind her to her right, and she "
+             "stands at its curve with her left elbow resting on the closed lid, the chrome microphone on its stand in front of her, "
+             "her right hand loose at her side; " + KEEP_ROOM,
+    "sideon": "Side-on: change her pose: she stands turned sideways to her right, toward the band, her body in profile, and looks "
+              "back over her left shoulder at the viewer, her left hand on the microphone stand, her right hand loose at her side; " + KEEP_ROOM,
+}
 CROP = (210, 140, 1020, 1360)  # x, y, w, h in the 1440x1920 picture, then 832x1104: the first song's frame
+
+
+def face_crop(im):
+    """The song frame placed so her face sits where it does in the first song's picture (a seated pose is lower):
+    the face's middle at 50% across and 18.5% down, the frame 1020x1360, kept inside the picture."""
+    import mediapipe as mp
+    from mediapipe.tasks.python import BaseOptions, vision
+    fl = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=str(Path.home() / ".cache/mediapipe/face_landmarker.task")), num_faces=1))
+    r = fl.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(im, cv2.COLOR_BGR2RGB)))
+    if not r.face_landmarks:
+        return CROP
+    H, W = im.shape[:2]
+    cx = np.mean([q.x for q in r.face_landmarks[0]]) * W
+    cy = np.mean([q.y for q in r.face_landmarks[0]]) * H
+    w, h = 1020, 1360
+    x = int(np.clip(cx - 0.5 * w, 0, W - w))
+    y = int(np.clip(cy - FACE_Y * h, 0, H - h))
+    return x, y, w, h
+
+
+FACE_Y = 0.185  # the first song picture: face middle 49.6% across, 18.5% down
 
 
 def main():
@@ -40,9 +83,10 @@ def main():
     count = int(sys.argv[sys.argv.index("--count") + 1]) if "--count" in sys.argv else 2
     seed = int(sys.argv[sys.argv.index("--seed") + 1]) if "--seed" in sys.argv else 41
     out.mkdir(parents=True, exist_ok=True)
+    chosen = POSES if "--poses" in sys.argv else VARIATIONS
     raw = out / "klein"
     raw.mkdir(exist_ok=True)
-    for i, (name, prompt) in enumerate(VARIATIONS.items()):
+    for i, (name, prompt) in enumerate(chosen.items()):
         # One run each: a settings file with several prompts made only the first one (Dec 9).
         if any(prompt.split(":")[0] in f.name for f in raw.glob("2*.png")):
             continue
@@ -56,11 +100,11 @@ def main():
                            cwd=WAN, stdout=log, stderr=subprocess.STDOUT, check=True)
     made = sorted(raw.glob("2*.png"))
     tiles = []
-    for name, prompt in VARIATIONS.items():
+    for name, prompt in chosen.items():
         mine = [f for f in made if prompt.split(":")[0] in f.name]
         for n, f in enumerate(mine, 1):
             im = cv2.imread(str(f))
-            x, y, w, h = CROP
+            x, y, w, h = face_crop(im) if "--poses" in sys.argv else CROP
             frame = cv2.resize(im[y:y + h, x:x + w], (832, 1104), interpolation=cv2.INTER_LANCZOS4)
             dst = out / f"{name}_{n}.png"
             cv2.imwrite(str(dst), frame)
