@@ -45,6 +45,7 @@
         <button role="tab" data-tab="glass" data-tip="Which clips she plays on the glass, look by look; drag to change, then build">On the glass</button>
         <button role="tab" data-tab="plan" data-tip="Pick new clips from the library or write your own, then render them">Plan &amp; render</button>
         <button role="tab" data-tab="looks" data-tip="Her pictures (main, outfits, full body, asleep) and the lines her prompts start with">Looks</button>
+        <button role="tab" data-tab="places" data-tip="Her places in one view: the lounge (her stage clothes and songs) and the places she goes and stays a while">Places</button>
       </div>
     </div>
 
@@ -158,6 +159,12 @@
     </section>
 
     <!-- Looks: her pictures and the lines every prompt in that look starts with -->
+    <!-- Places: the lounge (a show: stage clothes, songs) and, later, her other places as cards -->
+    <section data-pane="places" class="pane">
+      <p class="hint">Her places, each in one card. Places she goes and stays a while (the patio, by her campfire, at the fence) show her picture there, the clothes she wears only there, and their clips; the buttons open Review, On the glass or Plan &amp; render on that place. <b>The lounge</b> is a show: whole songs rendered at night by the song job, in the stage clothes of her lounge closet, each song cut between the five views of its outfit. Click a view to see it full size; double-click a song to watch it.</p>
+      <div id="placesGrid"></div>
+    </section>
+
     <section data-pane="looks" class="pane">
       <p class="hint">Each look is a clean picture of her and the line that describes her in it. Every clip in the look starts and ends on that picture; the <b>subject</b> starts every prompt (say “a plain pure black background”), the <b>keep</b> line follows it in every clip (Genesis: her motes stay on her), and loops finish with the <b>ending</b>.</p>
       <div id="drafts"></div>

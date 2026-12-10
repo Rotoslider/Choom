@@ -622,6 +622,23 @@ with a new seed; the old takes stay in each clip's history, and its clips come o
 their new takes are kept. Fix the look's subject line too ("clean neutral light", not "soft warm
 light") before rendering.
 
+### Places
+
+Her places, a card each (Dec 10; Donny: "a way in the Glass Studio to see, review and build these clips for her
+lounge and same for other rooms for the other girls").
+
+- **The lounge** (Genesis) is a show, made outside her looks by the song job (`tools/songs/`): her lounge closet
+  (each stage outfit with its five views, click one for full size, and how it was made), her wishes for stage
+  clothes (Made it / Let go), and her songs: on the glass, made and waiting for review (double-click to watch, **On
+  the glass** to approve), what tonight's song will be, and her song wishes. The night's song itself is in
+  `songs.py`: at 22:30 her latest song wish renders as a "song" job in the work list, unless other GPU work is due
+  or a song waits for review (`studio.json` `"songs": {"auto", "at", "choom"}`). The morning note says how it went.
+- **Places she goes and stays a while** (any look with an activity: the patio, by her campfire, at the fence, a
+  campfire circle seat) show her picture there and the clothes she wears only there (patio@coolstargazecardigan),
+  with their clips: on the glass, kept, to review, planned, and the clips that take her there and back. Its
+  warnings come from the same readiness check as On the glass. **Review**, **On the glass** and **Plan & render**
+  open those tabs on that place.
+
 ### When she wears what
 
 An outfit's name tells the glass when she wears it (`OUTFIT_RULES` in `living.js`):

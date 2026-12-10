@@ -59,6 +59,22 @@ def outfits(cid):
     return out
 
 
+def outfit_card(key, st):
+    """A stage outfit for the Studio's Places tab: what it is, its views (picture file, her words for it, its
+    file time for the page's cache, the songs sung from it), and the songs sung in it."""
+    folder = SONGS / "pictures" / key
+    words = st.get("view_words", {})
+    views = []
+    for view, f in st.get("pictures", {}).items():
+        try:
+            stamp = int((folder / f).stat().st_mtime)
+        except OSError:
+            stamp = 0
+        views.append({"view": view, "file": f, "words": words.get(view, view), "stamp": stamp, "songs": st.get("used", {}).get(view, [])})
+    return {"name": st.get("name", key), "wearing": st.get("wearing", ""), "about": st.get("about", ""), "regular": st.get("regular"),
+            "views": views, "songs": sorted({s for used in st.get("used", {}).values() for s in used})}
+
+
 def least_sung(cid):
     have = outfits(cid)
     sung = lambda k: len({s for used in have[k].get("used", {}).values() for s in used})  # noqa: E731

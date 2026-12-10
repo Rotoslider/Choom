@@ -429,3 +429,16 @@ select.model-choice:hover { color: var(--fg); }
 .song-title { font-size: 12px; text-align: center; color: var(--fg); line-height: 1.25; }
 .song-warn { font-size: 11px; text-align: center; color: var(--bad, #e66); line-height: 1.2; }
 .song-item button { font-size: 11px; padding: 2px 8px; }
+
+/* Places (Dec 10): a card per place; the lounge's stage outfits show their five views in a row. */
+.place-card { border: 1px solid var(--line, #333); border-radius: 8px; padding: 12px 14px; margin-bottom: 18px; }
+.stage-outfit { margin: 6px 0 14px; }
+.stage-name { font-size: 13px; margin-bottom: 6px; }
+.stage-views { display: flex; gap: 10px; flex-wrap: wrap; }
+.stage-view { margin: 0; width: 132px; }
+.stage-view img { width: 132px; height: 175px; object-fit: cover; border-radius: 4px; background: #000; cursor: zoom-in; display: block; }
+.stage-view figcaption { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.25; margin-top: 3px; }
+.stage-about summary { font-size: 12px; color: var(--muted); cursor: pointer; margin-top: 4px; }
+.stage-about p { font-size: 12px; max-width: 900px; }
+.place-does { font-size: 12px; margin: 0 0 4px; max-width: 900px; }
+.place-actions { display: flex; gap: 8px; margin-top: 10px; }

@@ -46,7 +46,7 @@ state.planLooks ||= {};  // the look last planned for, per Choom
 const fromHash = () => {
   const [cid, tab, filter] = decodeURIComponent(location.hash.slice(1)).split('/');
   if (cid) state.cid = cid;
-  if (['review', 'glass', 'plan', 'looks'].includes(tab)) state.tab = tab;
+  if (['review', 'glass', 'plan', 'looks', 'places'].includes(tab)) state.tab = tab;
   if (['rendered', 'flagged', 'kept', 'dropped', 'all'].includes(filter)) state.reviewFilter = filter;
 };
 fromHash();
@@ -161,7 +161,7 @@ const refresh = attempt(async () => { await openChoom(state.cid, true, true); })
 // Fields the page rebuilds (look cards, Review notes, planned-clip edits): while one has focus or holds
 // unsaved text, a background refresh leaves the pane alone and catches up when he leaves the field or
 // saves, instead of wiping what he's writing.
-const REBUILT = '#reviewGrid, #planned, #looksGrid, #drafts, #wishes, #library, #renderBox, #glassLooks';
+const REBUILT = '#reviewGrid, #planned, #looksGrid, #drafts, #wishes, #library, #renderBox, #glassLooks, #placesGrid';
 const TEXTY = 'textarea, select, input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="time"]';
 function paneBusy() {
   const pane = $(`.pane[data-pane="${state.tab}"]`);
@@ -205,7 +205,7 @@ function render() {
   renderHead();
   $$('#tabs button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === state.tab)));
   $$('.pane').forEach((p) => { p.hidden = p.dataset.pane !== state.tab; });
-  const done = ({ review: renderReview, glass: renderGlass, plan: renderPlan, looks: renderLooks })[state.tab]();
+  const done = ({ review: renderReview, glass: renderGlass, plan: renderPlan, looks: renderLooks, places: renderPlaces })[state.tab]();
   done?.catch?.((e) => toast(e.message, true));
 }
 
@@ -460,7 +460,7 @@ function renderGlass() {
         renderGlass();
       }),
     }, `Put all ${off.length} on the glass`) : null;
-    return el('div', { className: 'look-block' },
+    return el('div', { className: 'look-block', 'data-look': look },
       el('div', { className: 'look-head' },
         pic ? el('img', { src: pictureUrl(pic), alt: '', loading: 'lazy' }) : null,
         el('h3', {}, look),
@@ -534,6 +534,115 @@ function songTile(name, title) {
   t.style.backgroundImage = `url("${sheetUrl(name, k.changed || k.rendered)}")`;
   t.addEventListener('dblclick', () => play(name, clipUrl(name), title));  // no hover preview: a song is ~200 MB
   return el('div', { className: 'song-item' }, t, el('span', { className: 'song-title' }, title));
+}
+
+// --- Places (Dec 10): Donny wanted the lounge's clips seen and approved in the Studio, and her other places
+// in one view too. The lounge is a show, made outside the looks: her lounge closet (stage outfits, five views
+// each, songs/pictures/<outfit>/set.json) and her songs (made at night by the song job, studio/songs.py).
+function renderPlaces() {
+  const c = state.choom, sg = c.songs;
+  const cards = [];
+  if (sg) cards.push(loungeCard(sg));
+  cards.push(...placeCards());
+  $('#placesGrid').replaceChildren(...(cards.length ? cards : [el('p', { className: 'muted' }, `${c.name} has no places here yet.`)]));
+}
+
+// Her other places: the looks with an activity (`does`): somewhere she goes and stays a while (the patio, by her
+// campfire, at the fence), with the clothes she wears only there (patio@coolstargazecardigan) on the same card.
+// The card gathers what the other tabs show look by look; its buttons open them on this place.
+const SEAT_WORDS = { circle: 'campfire circle seat, facing the fire', circleside: 'campfire circle seat, turned to the side' };
+function placeCards() {
+  const c = state.choom;
+  const bases = [...new Set(Object.keys(c.looks).filter((l) => c.looks[l].does).map((l) => l.split('@')[0]))].sort();
+  return bases.map((base) => {
+    const looks = Object.keys(c.looks).filter((l) => l.split('@')[0] === base).sort((a, b) => a.length - b.length || a.localeCompare(b));
+    const mine = (n) => looks.includes(c.clips[n].from) || looks.includes(c.clips[n].to);
+    const clips = Object.keys(c.clips).filter(mine);
+    const count = (st) => clips.filter((n) => c.clips[n].status === st).length;
+    const onGlass = clips.filter((n) => c.sequence.includes(n)).length;
+    const ways = clips.filter((n) => looks.includes(c.clips[n].to) !== looks.includes(c.clips[n].from));
+    const there = ways.filter((n) => looks.includes(c.clips[n].to)).length, back = ways.length - there;
+    const warns = (c.readiness?.warnings || []).filter((w) => looks.includes(w.split(':')[0]));
+    const go = (tab, look) => () => {
+      if (tab === 'review') { state.reviewLook = look; state.reviewFilter = count('rendered') ? 'rendered' : 'all'; state.reviewShown = 40; }
+      if (tab === 'plan') state.planLooks[state.cid] = look;
+      state.tab = tab; remember(); render();
+      if (tab === 'glass') setTimeout(() => $(`#glassLooks [data-look="${CSS.escape(look)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    };
+    const clothes = looks.map((l) => {
+      const o = l.split('@')[1];
+      const n = clips.filter((k) => c.clips[k].from === l).length;
+      const pic = c.looks[l].picture;
+      return el('figure', { className: 'stage-view', tip: `${o ? `${o}: ${c.looks[l].wearing || 'clothes worn only here'}` : 'her clothes when she comes here'} · ${n} clips\nClick to see it full size` },
+        pic ? el('img', { src: pictureUrl(pic), alt: l, loading: 'lazy', onclick: () => window.open(pictureUrl(pic)) }) : el('div', { className: 'empty' }, 'no picture'),
+        el('figcaption', {}, `${o || 'as she arrives'} · ${n} clips`));
+    });
+    const btn = (label, tab, tip) => el('button', { type: 'button', className: 'ghost', onclick: go(tab, base), tip }, label);
+    return el('div', { className: 'place-card' },
+      el('div', { className: 'look-head' }, el('h3', {}, SEAT_WORDS[base] || base),
+        el('span', { className: 'stat' }, [`${onGlass} clips on the glass`, `${count('kept')} kept`, count('rendered') ? `${count('rendered')} to review` : null,
+          count('planned') ? `${count('planned')} planned` : null, count('queued') ? `${count('queued')} rendering` : null,
+          `ways there ${there}, back ${back}`].filter(Boolean).join(' · '))),
+      el('p', { className: 'muted place-does' }, c.looks[base].does),
+      el('div', { className: 'lane-label' }, looks.length > 1 ? `Clothes there (${looks.length})` : 'Her picture there'),
+      el('div', { className: 'stage-views' }, ...clothes),
+      ...warns.map((w) => el('div', { className: 'problem' }, w)),
+      el('div', { className: 'row place-actions' },
+        btn('Review', 'review', 'Review this place\'s clips (to review first, else all of them)'),
+        btn('On the glass', 'glass', 'Which of its clips she plays on the glass'),
+        btn('Plan & render', 'plan', 'Plan new clips for this place')));
+  });
+}
+
+function loungeCard(sg) {
+  const c = state.choom;
+  const day = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const title = (sid) => c.moveNames?.[sid]?.name || sg.wished.find((w) => w.sid === sid)?.title || sid;
+  const settle = (w, made) => attempt(async () => {
+    state.choom = (await api(`/api/choom/${state.cid}/wish`, { kind: w.kind, what: w.what, made })).choom;
+    toast(made ? `“${w.what}” is on her list of wishes that came true` : `“${w.what}” is off her list`);
+    render();
+  });
+  const outfits = Object.entries(sg.outfits).map(([key, o]) => el('div', { className: 'stage-outfit' },
+    el('div', { className: 'stage-name' }, el('b', {}, o.name), ` · ${o.wearing}`,
+      el('span', { className: 'muted' }, o.songs.length ? ` · sung in it: ${o.songs.map(title).join(', ')}` : ' · no songs in it yet')),
+    el('div', { className: 'stage-views' }, ...o.views.map((v) => {
+      const url = `/media/lounge/${encodeURIComponent(key)}/${encodeURIComponent(v.file)}?v=${v.stamp}`;
+      return el('figure', { className: 'stage-view', tip: `${v.words}${v.songs.length ? ` · used in ${v.songs.map(title).join(', ')}` : ''}\nClick to see it full size` },
+        el('img', { src: url, alt: `${o.name}, ${v.view}`, loading: 'lazy', onclick: () => window.open(url) }),
+        el('figcaption', {}, v.words));
+    })),
+    o.about ? el('details', { className: 'stage-about' }, el('summary', {}, 'how it was made'), el('p', { className: 'muted' }, o.about)) : null));
+  const stageWishes = (c.wishes || []).filter((w) => w.kind === 'stage');
+  const songWishes = (c.wishes || []).filter((w) => w.kind === 'song');
+  const outfitName = (k) => sg.outfits[k]?.name || k;
+  const onGlass = Object.keys(c.clips).filter((n) => (c.clips[n].moods || []).includes('song')).sort();
+  const approving = (sid) => (sg.jobs || []).some((j) => j.args.sid === sid && j.args.approve);
+  const making = (sg.jobs || []).filter((j) => !j.args.approve);
+  const n = sg.nightly;
+  const tonight = !n.auto ? 'The night\'s song is off (studio.json songs.auto).'
+    : n.next ? `Tonight at ${n.at}: “${n.next.title}” in her ${outfitName(n.next.outfit)} (her latest song wish), if the GPU is free then.`
+      : `Tonight at ${n.at}: no song (${n.why}).`;
+  const wishRow = (w, extra) => el('div', { className: 'wish' },
+    el('span', {}, el('b', {}, `“${w.what}”`), ` · asked ${w.times > 1 ? `${w.times} times, last ` : ''}${day(w.last)}${extra || ''}`),
+    el('button', { type: 'button', className: 'ghost', onclick: settle(w, true), tip: 'It\'s made: off her list, onto the list of wishes that came true' }, 'Made it'),
+    el('button', { type: 'button', className: 'ghost', onclick: settle(w, false), tip: 'It won\'t be made: take it off her list' }, 'Let go'));
+  return el('div', { className: 'place-card' },
+    el('div', { className: 'look-head' }, el('h3', {}, 'The lounge'),
+      el('span', { className: 'stat' }, `a show · ${Object.keys(sg.outfits).length} stage outfits · ${onGlass.length} songs on the glass`)),
+    el('div', { className: 'lane-label' }, 'Her lounge closet'),
+    ...outfits,
+    stageWishes.length ? el('div', { className: 'lane-label' }, `Her wishes for stage clothes (${stageWishes.length})`) : null,
+    stageWishes.length ? el('div', { className: 'wishes' }, ...stageWishes.map((w) => wishRow(w))) : null,
+    el('div', { className: 'lane-label' }, 'Songs'),
+    el('p', { className: 'muted' }, tonight, n.last?.said ? ` Last night (${n.last.day}): ${n.last.said}.` : ''),
+    making.length ? el('p', {}, ...making.map((j) => `Making now: “${j.args.title}” in her ${outfitName(j.args.outfit)} (${j.status}, see the work list).`)) : null,
+    sg.waiting.length ? el('div', { className: 'lane-label' }, `Made, waiting for your review (${sg.waiting.length})`) : null,
+    sg.waiting.length ? el('div', { className: 'lane songs' }, ...sg.waiting.map((w) => songReview(w, outfitName(w.outfit), approving(w.sid)))) : null,
+    onGlass.length ? el('div', { className: 'lane-label' }, `On the glass (${onGlass.length})`) : null,
+    onGlass.length ? el('div', { className: 'lane on songs' }, ...onGlass.map((name) => songTile(name, title(name.replace(`${state.cid}_song_`, ''))))) : null,
+    songWishes.length ? el('div', { className: 'lane-label' }, `Her song wishes (${songWishes.length})`) : null,
+    songWishes.length ? el('div', { className: 'wishes' }, ...songWishes.map((w) => wishRow(w, w.outfit ? ` · in her ${outfitName(w.outfit)}` : ''))) : null);
 }
 
 // How much of her quiet time the glass shows her in this full body, and how long she stays (Donny, Nov 9:

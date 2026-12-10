@@ -106,7 +106,7 @@ def songs_now(cid):
     cfg = songs.settings()
     last = songs.read(jobs.NIGHTLY_FILE, {})
     return {"waiting": songs.waiting_review(cid), "wished": songs.wished(cid), "jobs": live,
-            "outfits": {k: {"name": st.get("name", k), "views": list(st.get("pictures", {}))} for k, st in have.items()},
+            "outfits": {k: songs.outfit_card(k, st) for k, st in have.items()},
             "nightly": {"auto": cfg["auto"] and cfg["choom"] == cid, "at": cfg["at"], "last": last,
                         "next": {"sid": picked[0], "title": songs.catalog().get(picked[0], {}).get("title", picked[0]), "outfit": picked[1]} if picked else None,
                         "why": why}}
@@ -384,6 +384,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(WEB / "index.html")
         if parts[0] == "web" and len(parts) == 2 and FILE.match(parts[1]):
             return self.send_file(WEB / parts[1])
+        if parts[:2] == ["media", "lounge"] and len(parts) == 4 and NAME.match(parts[2]) and FILE.match(parts[3]):
+            return self.send_file(songs.SONGS / "pictures" / parts[2] / parts[3], cache=False)  # a stage outfit's view
         if parts[:2] == ["media", "song"] and len(parts) == 3 and NAME.match(parts[2].removesuffix(".mp4")):
             return self.send_file(songs.SONGS / parts[2].removesuffix(".mp4") / "song.mp4", cache=False)
         if parts[0] == "media" and len(parts) == 3 and FILE.match(parts[2]):
