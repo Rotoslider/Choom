@@ -15,7 +15,7 @@ import mediapipe as mp
 import numpy as np
 from mediapipe.tasks.python import BaseOptions, vision
 
-FPS, N, NV = 25, 19, 25   # a join's dissolve; a change of view's (a second)
+FPS, N, NV = 25, 19, 30   # a join's dissolve; a change of view's dip through dark (1.2 s)
 _fl = None
 
 
@@ -102,7 +102,7 @@ def build(pieces, patches, total, audio, out_path, log=print, words=()):
     """pieces {name: ((start, frames), video[, view])}, patches {name: ((first frame, frames), video, (bad from, bad to))},
     all in song frames; writes out_path (the song's frames 0..total-1, with `audio`, a 1-s fade in and out) and
     returns the plan [[dissolve start, from, to, how, frames], ...]. Pieces in different views (stool, standing...)
-    change view in a pause between sung words, with a plain one-second dissolve."""
+    change view in a pause between sung words, dipping through dark (never both poses at once)."""
     view = {n: (p[2] if len(p) > 2 else None) for n, p in pieces.items()}
     pieces = {n: p[:2] for n, p in pieces.items()}
     src = {n: (s, v) for n, ((s, f), v) in pieces.items()}
@@ -194,7 +194,13 @@ def build(pieces, patches, total, audio, out_path, log=print, words=()):
         for s, f, t, how, n in plan:
             if s <= k < s + n:
                 w = (k - s + 1) / (n + 1)
-                x = (1 - w) * frame(f, k) + w * frame(t, k) if how == "view" else blend(frame(f, k), frame(t, k), w, how == "lined")
+                if how == "view":
+                    # A dip through dark, never both views at once: a cross-fade between two poses showed both
+                    # sets of hands for half a second (the Ashtray test, piano to side-on at 12-13 s, Dec 9). The
+                    # old view fades down like the lounge lights dimming, the new one comes up out of the dark.
+                    x = frame(f, k) * (1 - w / 0.5) if w < 0.5 else frame(t, k) * ((w - 0.5) / 0.5)
+                else:
+                    x = blend(frame(f, k), frame(t, k), w, how == "lined")
             elif k == s + n:
                 cur = t
         if x is None:

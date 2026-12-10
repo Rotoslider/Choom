@@ -102,7 +102,8 @@ Forge in their own Pythons.
 5. **hands:** the hand counter on every piece. A third hand gets a patch from the piece's own frame, from
    two seconds before to three after, re-rolled once if needed.
 6. **join:** the candle flicker on each piece (found from its own picture), then `joins.py`. Between two
-   views: a plain one-second dissolve in the pause. A patch, or two pieces in the same view: placed where the
+   views: a 1.2-s dip through dark in the pause (the lounge lights dim and come up on the new view). A
+   cross-fade showed both poses' hands at once for half a second (the Ashtray test, Dec 9). A patch, or two pieces in the same view: placed where the
    takes agree over the whole dissolve, with the sliding blend, face-lined where her head sits differently.
 7. **finish:**
    - the hand, eye and lip checks;
@@ -124,11 +125,11 @@ smiling all song), her face placed where the first song's picture has it. The ke
 | crooner | leaning in, the stand tilted toward her | both on the stand (no gestures) |
 | handheld | the microphone off the stand, at her chin | right holds the microphone, left free (gestures) |
 | piano | beside a grand piano | left on its lid, right free (gestures) |
-| sideon | her back half to the room, looking back over her shoulder | left on the stand, right hidden (no gestures) |
+| ~~sideon~~ | taken out Dec 9: its picture reads as three arms and two hands (`velvet/old/`) | |
 
 A line that says a hand is somewhere the picture doesn't have it grows a third hand, so the hands for each
-view are fixed in `lines.py` (`POSES`). A new view needs a profile there with the same name. Side-on is
-`middle_only`: Donny felt it isn't for a whole song, so it never opens a song. `job.py` gives each piece
+view are fixed in `lines.py` (`POSES`). A new view needs a profile there with the same name. A view listed
+in `middle_only` never opens or closes a song (side-on was, before it was taken out). `job.py` gives each piece
 the view used least, never the same twice in a row, unless `--views` names them. She can't stand up from
 the stool in LongCat; going from the stool to standing is a change of view.
 
