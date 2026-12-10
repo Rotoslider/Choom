@@ -272,6 +272,31 @@ def load(portraits, cid):
     return read("alive.json"), ({**worn, "moveNames": names} if names else worn)
 
 
+def lounge(workspace, cid):
+    """Her lounge closet: the stage clothes she sings in (Donny, Dec 9: its own closet, apart from the clothes
+    she wears on the glass; an outfit built for both shows up in both). One folder per stage outfit in
+    <workspace>/songs/pictures/, its set.json saying whose it is, its name, what it is, the views (start
+    pictures) a song is shown from, and the songs sung in it (tools/songs/job.py adds them).
+    {key: {name, wearing, views: [words], songs: [song ids], regular: her outfit of the same clothes or None}}"""
+    found = {}
+    if not workspace:
+        return found
+    for f in sorted((Path(workspace) / "songs" / "pictures").glob("*/set.json")):
+        try:
+            st = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if st.get("choom", "genesis") != cid:
+            continue
+        words = st.get("view_words", {})
+        found[f.parent.name] = {
+            "name": st.get("name") or f.parent.name, "wearing": st.get("wearing", ""),
+            "views": [words.get(v, v) for v in st.get("pictures", {})],
+            "songs": sorted({s for used in st.get("used", {}).values() for s in used}),
+            "regular": st.get("regular")}
+    return found
+
+
 # The looks every Choom may have (clip_roles.POSES); clothes in any other look are worn only at that place.
 FRAMES = ("main", "relaxed", "full", "asleep")
 

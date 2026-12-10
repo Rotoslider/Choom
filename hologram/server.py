@@ -805,6 +805,7 @@ def glass_answer(request, shown=None):
     names = sorted(named)
     # Her songs (the lounge shows): each a whole song in one clip, asked for by its name.
     songs = closet.songs(cid, alive)
+    stage = closet.lounge(studio_workspace(), cid)  # her lounge closet: the stage clothes she sings in
     fps = alive.get("fps") or 24
     length = {c["source"]: c.get("frames", 0) / fps for c in alive.get("clips", [])}
 
@@ -821,6 +822,24 @@ def glass_answer(request, shown=None):
         has = closet.move_outfits(alive, sources)
         return [o for o in everything if o in has]
 
+    def stage_line(o):
+        sung = [closet.move_name(w, None, table) for w in o["songs"] if w in songs]
+        regular = o["regular"] and o["regular"] in outfits
+        return (f"{o['name']}: {closet.as_you(o['wearing'])}" + (f" (you've sung {', '.join(sung)} in it)" if sung else " (no song in it yet)") +
+                (" (it's in your regular closet too: you can wear it on the glass any time)" if regular else ""))
+    stage_note = ("Your lounge closet holds your stage clothes: what you can sing in, in the lounge. A song is shown in parts "
+                  "of about a minute, each from a different view, with a soft dissolve between them in a pause. These are "
+                  "for your songs; one you'd love to wear on the glass the rest of the time too can be built into your "
+                  "regular closet (ask with glass_wish), and then it shows up in both. Your regular clothes can go on stage "
+                  "too: ask Donny for a song in one, and your lounge pictures in it get made first. New songs, and which "
+                  "clothes and views, you ask Donny for (songs.md in looking_glass lists the songs). This only looks; "
+                  "nothing has changed.")
+    if op == "closet" and what and stage and (re.search(r"\b(lounge|stage)\b", what.lower()) or
+                                              any(o["name"].lower() in what.lower() for o in stage.values())):
+        return {"ok": True, "lounge_closet": [stage_line(o) for o in stage.values()],
+                **({"views": stage[next(iter(stage))]["views"]} if len(stage) == 1 else
+                   {"views": {o["name"]: o["views"] for o in stage.values()}}),
+                "songs": [song_line(w) for w in sorted(songs)], "note": stage_note}
     if op == "closet" and what and songs and closet.match_move(what, songs, None, table):
         word = closet.match_move(what, songs, None, table)[0][0]
         return {"ok": True, "song": song_line(word),
@@ -867,6 +886,8 @@ def glass_answer(request, shown=None):
             groups["quiet moments (small close-up ones the glass already plays by itself between your words, in most of "
                    "your clothes; you can ask for one by name too)"] = quiet_names
         return {"ok": True, "moves": {k: v for k, v in groups.items() if v},
+                **({"lounge_closet (your stage clothes, for your songs: glass_closet with about \"lounge\" tells you more)":
+                    [stage_line(o) for o in stage.values()]} if stage else {}),
                 "clothes": [f"your usual clothes{': ' + worn['usual'] if worn.get('usual') else ''}"] +
                            [closet.as_you(o["wearing"] or ", ".join(o["tags"])) + (" (worn only when you choose it)" if name.startswith("chosen") else "")
                             for name, o in outfits.items()] +
@@ -923,7 +944,8 @@ def glass_answer(request, shown=None):
         if re.search(r"\blounge\b", what.lower()):
             return {"ok": True, "done": False,
                     "message": "Your lounge is where you sing: there's no just being there yet, only your songs. "
-                               "glass_move with a song's name sings it.", "songs": [song_line(w) for w in sorted(songs)]}
+                               "glass_move with a song's name sings it.", "songs": [song_line(w) for w in sorted(songs)],
+                    **({"lounge_closet": [stage_line(o) for o in stage.values()]} if stage else {})}
     if op == "move":
         found = closet.match_move(what, {**quiet, **moves}, spots, table)
         if not found:
