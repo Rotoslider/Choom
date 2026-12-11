@@ -284,9 +284,9 @@ model only says where the backing singers sing ALONE (its lead silent, its backi
 her lips rest there. Where they sing with her, nothing changes. The job log lists the spots. If the tool is
 missing or fails, the job logs that and uses the centre as it is, so a night's song never stops on it.
 
-Not settled: Donny has not yet judged this second version by ear, and it has not been seen in a render. Some
-"backing alone" spots may be the lead's own layered voice finishing a line ("Soft... as the night"); if she
-visibly stops short there, raise `least` in `alone()` or keep spots that follow the lead within half a second.
+Donny listened to this version on Dec 11: "much better completion... use that process in the future". It is the
+way for all songs from now on. Not yet seen in a render: if she visibly stops short where her own layered voice
+finishes a line, raise `least` in `alone()`.
 
 Setup (once, already done on the NUC): a small Python environment that borrows Wan2GP's PyTorch, so nothing big
 is downloaded. If Wan2GP is reinstalled with another Python version, make it again:
