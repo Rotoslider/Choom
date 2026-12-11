@@ -629,8 +629,8 @@ lounge and same for other rooms for the other girls").
 
 - **The lounge** (Genesis) is a show, made outside her looks by the song job (`tools/songs/`): her lounge closet
   (each stage outfit with its five views, click one for full size, and how it was made), her wishes for stage
-  clothes (Made it / Let go), and her songs: on the glass, made and waiting for review (double-click to watch, **On
-  the glass** to approve), what tonight's song will be, and her song wishes. The night's song itself is in
+  clothes (Made it / Let go), and her songs: on the glass, made and waiting for review (double-click to watch, then the
+  **Put on the glass** button under its picture; the big Build button is for her clips, not her songs), what tonight's song will be, and her song wishes. The night's song itself is in
   `songs.py`: at 22:30 her latest song wish renders as a "song" job in the work list, unless other GPU work is due
   or a song waits for review (`studio.json` `"songs": {"auto", "at", "choom"}`). The morning note says how it went.
   While a song is made, the status button (top right, "Idle" when nothing runs) says where it is, for example

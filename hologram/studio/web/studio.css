@@ -428,7 +428,8 @@ select.model-choice:hover { color: var(--fg); }
 .tile.song { cursor: pointer; }
 .song-title { font-size: 12px; text-align: center; color: var(--fg); line-height: 1.25; }
 .song-warn { font-size: 11px; text-align: center; color: var(--bad, #e66); line-height: 1.2; }
-.song-item button { font-size: 11px; padding: 2px 8px; }
+.song-item button { font-size: 12px; padding: 5px 8px; white-space: nowrap; }
+.lane.songs:not(.on) .song-item { width: 124px; }
 
 /* Places (Dec 10): a card per place; the lounge's stage outfits show their five views in a row. */
 .place-card { border: 1px solid var(--line, #333); border-radius: 8px; padding: 12px 14px; margin-bottom: 18px; }

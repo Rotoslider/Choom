@@ -498,7 +498,7 @@ function songsBlock() {
     el('div', { className: 'look-head' },
       el('h3', {}, 'songs'),
       el('span', { className: 'stat' }, `the lounge shows · ${onGlass} of ${names.length} on the glass · she asks for one with glass_move ("sing ${names.length ? titleOf(names[0]) : 'a song'}") · ${tonight}${last}`)),
-    waiting.length ? el('div', { className: 'lane-label' }, `Made, waiting for your review (${waiting.length})`) : null,
+    waiting.length ? el('div', { className: 'lane-label' }, `Made, waiting for your review (${waiting.length}): double-click to watch, then press “Put on the glass” under it (the Build button above is for her clips, not her songs)`) : null,
     waiting.length ? el('div', { className: 'lane songs' }, ...waiting.map((w) => songReview(w, outfitName(w.outfit), approving(w.sid)))) : null,
     names.length ? el('div', { className: 'lane on songs' }, ...names.map((n) => songTile(n, titleOf(n)))) : null);
 }
@@ -510,9 +510,9 @@ function songReview(w, outfit, approving) {
   });
   t.style.backgroundImage = `url("${sheetUrl(`${state.cid}_song_${w.sid}`, w.finished)}")`;
   t.addEventListener('dblclick', () => play(w.sid, `/media/song/${encodeURIComponent(w.sid)}.mp4`, w.title));
-  const approve = el('button', { type: 'button', className: 'ghost', disabled: approving,
+  const approve = el('button', { type: 'button', className: 'primary', disabled: approving,
     tip: 'Put it on the glass: its glass clip, cut-out and relief (a few minutes on the GPU), then the glass reloads when she is quiet' },
-    approving ? 'going on…' : 'On the glass');
+    approving ? 'Going on…' : 'Put on the glass');
   approve.addEventListener('click', attempt(async () => {
     const r = await api('/api/song', { sid: w.sid, approve: true });
     toast(startWords(r, `“${w.title}” is going on the glass; it reloads when she is quiet`));
@@ -637,7 +637,7 @@ function loungeCard(sg) {
     el('div', { className: 'lane-label' }, 'Songs'),
     el('p', { className: 'muted' }, tonight, n.last?.said ? ` Last night (${n.last.day}): ${n.last.said}.` : ''),
     making.length ? el('p', {}, ...making.map((j) => `Making now: “${j.args.title}” in her ${outfitName(j.args.outfit)} (${j.status}, see the work list).`)) : null,
-    sg.waiting.length ? el('div', { className: 'lane-label' }, `Made, waiting for your review (${sg.waiting.length})`) : null,
+    sg.waiting.length ? el('div', { className: 'lane-label' }, `Made, waiting for your review (${sg.waiting.length}): double-click to watch, then press “Put on the glass” under it`) : null,
     sg.waiting.length ? el('div', { className: 'lane songs' }, ...sg.waiting.map((w) => songReview(w, outfitName(w.outfit), approving(w.sid)))) : null,
     onGlass.length ? el('div', { className: 'lane-label' }, `On the glass (${onGlass.length})`) : null,
     onGlass.length ? el('div', { className: 'lane on songs' }, ...onGlass.map((name) => songTile(name, title(name.replace(`${state.cid}_song_`, ''))))) : null,
