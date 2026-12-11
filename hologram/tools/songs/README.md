@@ -109,8 +109,8 @@ same windows, which the joiner dissolved into each other (jumps at 2:36, 2:42, 2
 now, the joiner refuses overlapping patches, and a patch that still has its fault after both re-rolls is
 left out instead of joined in.
 
-1. **audio:** the song as it is, in the singer's own voice. The lead is separated and taken from the
-   centre of the stereo vocals (backing singers are spread wide); gated, it drives her lips. (`--voice her`
+1. **audio:** the song as it is, in the singer's own voice. The vocals are separated, then the lead is taken
+   apart from the backing singers by a second model (below, "Backing singers"); gated, it drives her lips. (`--voice her`
    converts the lead to her voice with Seed-VC instead; not good enough yet, below.)
 2. **words:** Whisper large-v3 word timings, from the original lead (clearer words, the same timing).
 3. **lines:** the song is split into pieces of about 70 s (90 s at most), overlapping 3.6 s, each seam slid
@@ -264,3 +264,46 @@ voicing and spectral flatness over the loud stretches):
 - songs Donny has scratched by ear go in `songs/skip.json`, and who sings a song by his ear (woman, man,
   duet or instrumental: Rain Blues has no vocals at all) in `songs/heard.json`. His ear beats the
   description and the pitch.
+
+## Backing singers (Dec 11, 2026)
+
+Donny, after Soft As The Night: "she does mouth the words from the background singers sometimes still". Cause:
+the lead was taken as the centre of the stereo vocals, on the idea that backing singers are spread wide. In that
+song their echoes ("as the night", "feels easy") sat near the centre too: about 29 s in 31 spots where her lips
+followed them, and Whisper wrote their words into her lines as well.
+
+A model made for exactly this splits the vocals into lead and backing singers (the kind used to make karaoke
+tracks: `mel_band_roformer_karaoke_aufr33_viperx`, run by the `audio-separator` tool, 38 s for a whole song).
+
+First try: the model's lead as her lip track. Donny listened: "a lot of the lead vocals are cut short... it never
+finishes some of the words", and some backing was still there at 0:47.5. Where the backing singers join the
+lead, the model gives her word endings to them.
+
+So now (`job.py` `lead_and_backing()` and `alone()`): her lip track is still the centre of the vocals, and the
+model only says where the backing singers sing ALONE (its lead silent, its backing stem not, for 0.2 s or more);
+her lips rest there. Where they sing with her, nothing changes. The job log lists the spots. If the tool is
+missing or fails, the job logs that and uses the centre as it is, so a night's song never stops on it.
+
+Not settled: Donny has not yet judged this second version by ear, and it has not been seen in a render. Some
+"backing alone" spots may be the lead's own layered voice finishing a line ("Soft... as the night"); if she
+visibly stops short there, raise `least` in `alone()` or keep spots that follow the lead within half a second.
+
+Setup (once, already done on the NUC): a small Python environment that borrows Wan2GP's PyTorch, so nothing big
+is downloaded. If Wan2GP is reinstalled with another Python version, make it again:
+
+    W=~/pinokio/api/wan2gp/app
+    $W/venv/bin/python -m venv --without-pip .venv-sep
+    echo "$W/venv/lib/python3.11/site-packages" > .venv-sep/lib/python3.11/site-packages/wan2gp.pth
+    uv pip install --python .venv-sep/bin/python --no-deps audio-separator==0.49.1
+
+The model file (about 900 MB) downloads itself on first use into `renders/alive/songs/models_sep/`.
+
+To hear the difference for a song: `vocals.wav` in its folder is all the voices, `lead.wav` what drives her lips.
+
+## Subtitles (Dec 11, 2026)
+
+Genesis measured the lyrics file of Soft As The Night: 39 of 79 lines ended 0.10 s after the next began (two lines
+on screen at once), one line was two merged ("Another song begins to play I wish this moment"), and a lone "You"
+sat 20 s before the first line. `srt()` now ends a line 0.04 s before the next shows, starts a line at "I" after a
+pause, and moves a lone unsure word to the front of the line it belongs to. Rewrite a song's file with
+`job.py run <sid> --only finish`, or call `srt()` on its `words.json`.

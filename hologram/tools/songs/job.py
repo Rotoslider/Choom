@@ -122,6 +122,62 @@ def centre(vocals):
     return mid[:len(left)]
 
 
+SEP = HERE.parents[1] / ".venv-sep/bin/audio-separator"
+SEP_MODEL = "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"
+
+
+def alone(lead_m, back_m, step=0.02, quiet=-45.0, loud=-40.0, least=0.2, fade=0.06):
+    """A gain per sample: 0 where the backing singers sing alone (the model's lead silent, its backing stem not),
+    1 everywhere else, with short fades. Stretches under 0.2 s are left alone."""
+    n = int(step * SR)
+    lv = lambda x: 20 * np.log10(np.array([rms(x[i:i + n]) for i in range(0, len(x), n)]) + 1e-9)  # noqa: E731
+    mute = (lv(lead_m) < quiet) & (lv(back_m) > loud)
+    i, runs = 0, []
+    while i < len(mute):
+        if mute[i]:
+            j = i
+            while j < len(mute) and mute[j]:
+                j += 1
+            if (j - i) * step >= least:
+                runs.append((i * step, j * step))
+            else:
+                mute[i:j] = False
+            i = j
+        else:
+            i += 1
+    g = 1.0 - np.repeat(mute.astype(float), n)[:len(lead_m)]
+    g = np.pad(g, (0, len(lead_m) - len(g)), constant_values=1.0)
+    k = max(1, int(fade * SR))
+    return np.convolve(g, np.ones(k) / k, mode="same"), runs
+
+
+def lead_and_backing(job, vocals):
+    """(lead, backing singers) of the separated vocals. The lead is the centre of the stereo vocals, as before, made
+    silent where the backing singers sing alone. Those spots come from a model made to split lead from backing
+    vocals (as for karaoke tracks; README, "Backing singers"); without its tool, the centre alone.
+    Dec 11 (Soft As The Night): the centre kept the backing singers' echoes ("as the night", "feels easy"), so she
+    mouthed them and their words went into her lines. The model's own lead was tried as her lip track and was too
+    eager: where the backing singers join the lead it took her word endings away too (Donny: "a lot of the lead
+    vocals are cut short"), so it only says where they sing alone."""
+    lead = centre(vocals)
+    try:
+        if not SEP.exists():
+            raise RuntimeError(f"{SEP} is not installed")
+        out = job.p("sep")
+        run(job, [SEP, job.p("vocals.wav"), "-m", SEP_MODEL, "--model_file_dir", SONGS / "models_sep", "--output_dir", out,
+                  "--output_format", "WAV"], logname="sep.log")
+        ml = read(next(out.glob("*(Vocals)*.wav"))).mean(1)
+        n = min(len(ml), len(lead))
+        ml = np.pad(ml[:n], (0, len(lead) - n))
+        g, runs = alone(ml, vocals.mean(1) - ml)
+        lead = lead * g
+        job.log(f"backing singers alone in {len(runs)} spots, {sum(b - a for a, b in runs):.1f} s; her lips rest there:",
+                " ".join(f"{a:.1f}-{b:.1f}" for a, b in runs)[:900])
+    except Exception as e:
+        job.log(f"the lead/backing model did not run ({e}); the centre of the stereo vocals as it is")
+    return lead, vocals - lead[:, None]
+
+
 def gate(x, db=-45, block=0.05):
     """50-ms blocks quieter than -45 dBFS go silent (smoothed), so faint leaks don't move her lips."""
     blk = int(block * SR)
@@ -173,13 +229,12 @@ def stage_audio(job):
             f"e.extract_vocal_and_background_stems({str(job.p('song.wav'))!r}, {str(job.p('vocals.wav'))!r}, {str(job.p('band.wav'))!r}); e.release()")
     run(job, [WAN_PY, "-c", code], cwd=WAN)
     vocals, band = read(job.p("vocals.wav")), read(job.p("band.wav"))
-    lead = centre(vocals)
-    back = vocals - lead[:, None]
+    lead, back = lead_and_backing(job, vocals)
     write(job.p("lead.wav"), lead)
     ffmpeg("-i", job.p("lead.wav"), "-ac", 1, "-ar", 16000, job.p("lead_16k.wav"))
     if own:
-        # The song as it is, and her lips driven by the singer's lead (the centre of the vocals; backing singers are
-        # spread wide), gated so faint leaks don't move them.
+        # The song as it is, and her lips driven by the singer's lead (apart from the backing singers), gated so
+        # faint leaks don't move them.
         shutil.copy(job.p("song.wav"), job.p("mix.wav"))
         drive = gate(lead)
         write(job.p("drive.wav"), drive / max(1e-9, np.abs(drive).max()) * 0.9)
@@ -563,11 +618,20 @@ def stage_join(job):
 def srt(words, path):
     """The lyrics for YouTube's subtitles: lines broken at pauses, capitals and length."""
     lines, cur = [], []
+    # A lone unsure word long before the next one was heard in the wrong place ("You" 20 s before "walk in and the
+    # room grows warm", Dec 11): it goes to the front of that line.
+    words = [dict(w) for w in words]
+    for i, w in enumerate(words[:-1]):
+        if w.get("p", 1) < 0.5 and words[i + 1]["start"] - w["end"] > 5 and (not i or w["start"] - words[i - 1]["end"] > 5):
+            w["end"] = words[i + 1]["start"]
+            w["start"] = w["end"] - 0.3
     for w in words:
         if cur:
             gap, dur = w["start"] - cur[-1]["end"], w["end"] - cur[0]["start"]
-            cap = w["w"][:1].isupper() and w["w"] not in ("I", "I'm", "I'll", "I've", "I'd")
-            if gap > 0.7 or len(cur) >= 9 or dur > 6.5 or (cap and len(cur) >= 3):
+            mine = w["w"] in ("I", "I'm", "I'll", "I've", "I'd")
+            cap = w["w"][:1].isupper() and not mine
+            # "I" starts a line only after a pause ("...begins to play / I wish this moment stayed", Dec 11).
+            if gap > 0.7 or (mine and gap > 0.4 and len(cur) >= 3) or len(cur) >= 10 or dur > 6.5 or (cap and len(cur) >= 3):
                 lines.append(cur)
                 cur = []
         cur.append(w)
@@ -576,8 +640,10 @@ def srt(words, path):
     ts = lambda x: f"{int(x // 3600):02d}:{int(x % 3600 // 60):02d}:{int(x % 60):02d},{min(999, int(round((x % 1) * 1000))):03d}"  # noqa: E731
     out = []
     for i, ln in enumerate(lines):
-        nxt = lines[i + 1][0]["start"] if i + 1 < len(lines) else ln[-1]["end"] + 3
-        out.append(f"{i + 1}\n{ts(max(0, ln[0]['start'] - 0.15))} --> {ts(min(ln[-1]['end'] + 0.6, nxt - 0.05))}\n{' '.join(w['w'] for w in ln)}\n")
+        # A line shows 0.15 s early and ends 0.04 s before the next one shows. (Until Dec 11 it ended 0.05 s before
+        # the next line's first word, so 0.10 s after that line was up: two lines at once. Genesis found it.)
+        nxt = lines[i + 1][0]["start"] - 0.15 if i + 1 < len(lines) else ln[-1]["end"] + 3
+        out.append(f"{i + 1}\n{ts(max(0, ln[0]['start'] - 0.15))} --> {ts(min(ln[-1]['end'] + 0.6, nxt - 0.04))}\n{' '.join(w['w'] for w in ln)}\n")
     Path(path).write_text("\n".join(out))
 
 
