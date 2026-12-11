@@ -138,6 +138,7 @@ class BackupJobKeepsGoing(unittest.TestCase):
             with mock.patch.object(scheduler, "get_google_client", return_value=google), \
                     mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
                     mock.patch.object(scheduler.backup_crypto, "not_ready", return_value=""), \
+                    mock.patch.object(scheduler, "VOICES_ROOT", str(root)), \
                     mock.patch.object(scheduler, "APP_ROOT", str(root)):
                 m._backup_databases()
 
@@ -236,6 +237,7 @@ class DriveRoom(unittest.TestCase):
             with mock.patch.object(scheduler, "get_google_client", return_value=google), \
                     mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
                     mock.patch.object(scheduler.backup_crypto, "not_ready", return_value=""), \
+                    mock.patch.object(scheduler, "VOICES_ROOT", str(root)), \
                     mock.patch.object(scheduler, "APP_ROOT", str(root)):
                 m._backup_databases()
         text = m.send_message_to_owner.call_args[0][0]
@@ -270,6 +272,8 @@ class BackupsAreEncrypted(unittest.TestCase):
         (root / ".env").write_text("SECRET_KEY=do-not-show-google\n")
         (root / "data/reference-images").mkdir(parents=True)
         (root / "data/reference-images/face.png").write_bytes(b"png")
+        (root / "voices-drama3").mkdir()
+        (root / "voices-drama3/eve.wav").write_bytes(b"RIFF her voice")
         sent = {}
 
         def upload_to_drive(path, folder_id, name):
@@ -286,6 +290,7 @@ class BackupsAreEncrypted(unittest.TestCase):
         m.send_message_to_owner = mock.Mock()
         with mock.patch.object(scheduler, "get_google_client", return_value=google), \
                 mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
+                mock.patch.object(scheduler, "VOICES_ROOT", str(root)), \
                 mock.patch.object(scheduler, "APP_ROOT", str(root)):
             m._backup_databases()
         return m, sent
@@ -302,11 +307,11 @@ class BackupsAreEncrypted(unittest.TestCase):
             root = Path(root)
             m, sent = self.run_backup(root)
             self.assertEqual(sorted(n.split("-20")[0] for n in sent),
-                             ["config-bundle", "dev", "memories", "reference-images"])
+                             ["config-bundle", "dev", "memories", "reference-images", "voice-references"])
             for name, data in sent.items():
                 self.assertTrue(name.endswith(".age"), name)
                 self.assertTrue(data.startswith(b"age-encryption.org/v1"), name)
-                for secret in (b"Donny's chats", b"her memories", b"do-not-show-google", b"SQLite format"):
+                for secret in (b"Donny's chats", b"her memories", b"do-not-show-google", b"SQLite format", b"RIFF"):
                     self.assertNotIn(secret, data, name)
             dev = next(d for n, d in sent.items() if n.startswith("dev-"))
             self.assertEqual(self.open_with_key(dev), (root / "dev.db").read_bytes())

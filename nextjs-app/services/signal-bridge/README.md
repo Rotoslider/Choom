@@ -256,8 +256,8 @@ The following tasks run automatically:
 ### Encrypted Google Drive backups
 
 The daily 5 AM backup (`db_backup`) sends dev.db, memories.db, a config bundle (the
-`.env` files and the Google token) and the reference images to the Drive folder
-"Choom Backup"; the weekly `selfie_backup` sends selfie archives. All of them are
+`.env` files and the Google token), the reference images and the voice clips
+(`~/Library/Application Support/Choom/voices*`) to the Drive folder "Choom Backup"; the weekly `selfie_backup` sends selfie archives. All of them are
 encrypted with [age](https://age-encryption.org) before they leave the machine
 (`backup_crypto.py`), so Google, or anyone who gets into the Google account, sees
 only noise. They are named `dev-2026-12-11.db.age`, `config-bundle-….tar.gz.age`, …

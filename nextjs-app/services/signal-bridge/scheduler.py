@@ -29,6 +29,10 @@ from choom_client import get_choom_client, get_tts_client, tts_client_for
 from tts_text import strip_markup_for_tts
 from google_client import get_google_client
 import backup_crypto
+
+# Where the Choom TTS services keep the voice clips they clone (voices, voices-prepared,
+# voices-drama3: launchd/install-launchd.sh); backed up with the daily backup.
+VOICES_ROOT = os.path.expanduser("~/Library/Application Support/Choom")
 from task_config import load_config as load_task_config, save_config as save_task_config, is_task_enabled, is_quiet_period, get_custom_heartbeats
 from nightly_doctor import run_diagnostics
 
@@ -2958,6 +2962,21 @@ Be practical. Only work on things that can actually be accomplished with the too
                 finally:
                     os.unlink(ref_path)
 
+            # The clips the Chooms' voices are cloned from (2026-12-10): they were only on
+            # this Mac, apart from a one-off copy on Drive from Sep 7 that lacked the Drama 3
+            # voices. ~130 MB, rotated like the rest.
+            voices = [d for d in ("voices", "voices-prepared", "voices-drama3") if (Path(VOICES_ROOT) / d).is_dir()]
+            if voices:
+                with tempfile.NamedTemporaryFile(suffix='.tar.gz', delete=False) as tmp:
+                    voices_path = tmp.name
+                try:
+                    with tarfile.open(voices_path, 'w:gz') as tar:
+                        for d in voices:
+                            tar.add(str(Path(VOICES_ROOT) / d), arcname=d)
+                    upload(voices_path, f"voice-references-{date_stamp}.tar.gz", "voice references")
+                finally:
+                    os.unlink(voices_path)
+
             if uploaded:
                 logger.info(f"Full backup complete: {', '.join(uploaded)}")
                 keep = self.DRIVE_BACKUPS_KEEP
@@ -2965,6 +2984,7 @@ Be practical. Only work on things that can actually be accomplished with the too
                 self._rotate_backups(google, folder_id, "memories-", keep)
                 self._rotate_backups(google, folder_id, "reference-images-", keep)
                 self._rotate_backups(google, folder_id, "config-bundle-", keep)
+                self._rotate_backups(google, folder_id, "voice-references-", keep)
             else:
                 logger.warning("Full backup: no files were uploaded")
 
