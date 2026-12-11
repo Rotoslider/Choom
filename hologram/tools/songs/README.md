@@ -90,6 +90,25 @@ Forge in their own Pythons.
     .venv-songs/bin/python tools/songs/job.py status <id>
     .venv-songs/bin/python tools/songs/job.py approve <id>      # after his review: onto the glass
 
+After his review, before `approve`, two ways to put a fault right without the whole night again (each ends
+with `job.py run <id>`, which renders only what's missing, then joins and checks again):
+
+    .venv-songs/bin/python tools/songs/job.py patch <id> 171.1-171.4    # a fresh take of that stretch (song seconds): a jerk, a strange face
+    .venv-songs/bin/python tools/songs/job.py redo <id> P2              # a whole piece again, after its start picture was put right (~1 h)
+
+**Look at the hands of every new start picture, enlarged, before a song uses it:**
+`tools/songs/handcrops.py` writes a sheet of close-ups per stage outfit. "Soft As The Night" (Dec 11) sang
+a minute on the stool with six fingers on one hand; the picture had them and nobody saw it at sheet size.
+The fix was a Klein edit of that one hand ("redraw the hand that rests on her knee ... a thumb and four
+fingers only", four takes, pick by eye; settings in `songs/pictures/oxblood_hand/`), then `redo`.
+
+The same night taught two more things, both fixed in `job.py`. In the view with both hands on the stand
+(`crooner`) the hand counter reads her clasped hands as three, so there a third hand only counts when it's
+somewhere else (`CLASPED`, `third_hand`). And two third hands a few seconds apart got two patches over the
+same windows, which the joiner dissolved into each other (jumps at 2:36, 2:42, 2:44): they're one patch
+now, the joiner refuses overlapping patches, and a patch that still has its fault after both re-rolls is
+left out instead of joined in.
+
 1. **audio:** the song as it is, in the singer's own voice. The lead is separated and taken from the
    centre of the stereo vocals (backing singers are spread wide); gated, it drives her lips. (`--voice her`
    converts the lead to her voice with Seed-VC instead; not good enough yet, below.)

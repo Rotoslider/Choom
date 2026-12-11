@@ -412,7 +412,8 @@ def stage_render(job):
         todo = [k for k in pieces if not have.get(k, {}).get("ok")]
         if not todo:
             break
-        got = render(job, f"r{rnd}", [(k, *pieces[k], lines[k], pic[k]) for k in todo], seed)
+        tag = f"r{len(list(job.dir.glob('render_r*.log')))}"  # never an earlier round's folder (a piece done again later)
+        got = render(job, tag, [(k, *pieces[k], lines[k], pic[k]) for k in todo], seed)
         for k, f in got.items():
             r = check(f, pieces[k][1])
             r.update(file=f.name, seed=seed)
@@ -429,10 +430,35 @@ def stage_render(job):
 
 # ---------------------------------------------------------------- hands: a third hand gets a patch
 
-def hands3(job, path, step=2):
-    """Frames with three or more hands (MediaPipe hand landmarker, up to four a frame)."""
+CLASPED = {"crooner"}  # views where her two hands hold the stand together
+
+
+def groups(wrists, near=180):
+    """How many separate places the hands are in: wrists within `near` px of each other (chained) are one place."""
+    left, n = list(wrists), 0
+    while left:
+        grp = [left.pop()]
+        n += 1
+        for a in grp:
+            for b in [w for w in left if abs(a[0] - w[0]) + abs(a[1] - w[1]) <= near]:
+                left.remove(b)
+                grp.append(b)
+    return n
+
+
+def third_hand(o, clasped):
+    """Three or more hands in a frame. With her hands clasped on the stand the counter reads the pair as three,
+    all in one spot (Soft As The Night, Dec 11: "third hands" at 2:03, 2:38 and 2:41 that nobody could see, and
+    the patches for them made the glitches); there, a third hand has to be somewhere else."""
+    return o["n"] >= 3 and (not clasped or groups(o["wrists"]) >= 2)
+
+
+def hands3(job, path, step=2, clasped=False):
+    """Frames with three or more hands (MediaPipe hand landmarker, up to four a frame). clasped: a view with both
+    hands together on the stand, or a function of the frame number saying so."""
     run(job, [sys.executable, HERE / "handcount.py", path, step], logname="hands.log")
-    return [o["f"] for o in json.loads(Path(f"{path}.hands.json").read_text()) if o["n"] >= 3]
+    is_clasped = clasped if callable(clasped) else (lambda f: clasped)
+    return [o["f"] for o in json.loads(Path(f"{path}.hands.json").read_text()) if third_hand(o, is_clasped(o["f"]))]
 
 
 def runs_of(frames, gap):
@@ -461,36 +487,50 @@ def stage_hands(job):
     for k, (start, frames) in pieces.items():
         src = job.p(job.s["rendered"][k]["file"])
         nwin = len(lines[k])
-        for a, b in runs_of(hands3(job, src), gap=50):
+        clasped = job.s["views"][k]["pose"] in CLASPED
+        spans = []
+        for a, b in runs_of(hands3(job, src, clasped=clasped), gap=50):
             # From two seconds before to three after, in whole windows, kept inside this piece; the patch starts from
             # the piece's own frame there, so it cuts in where she already is.
             wa = max(1, (max(0, a - 50) - 13) // 80 + 1)
             wb = min(nwin, (min(frames - 1, b + 75) - 13) // 80 + 2)
             if wa > 1 and wa >= wb:
                 continue
+            if spans and wa <= spans[-1][1] + 1:
+                # Two third hands a few seconds apart are one patch: two patches over the same windows were
+                # spliced on top of each other (Soft As The Night, Dec 11: jumps at 2:36, 2:42 and 2:44).
+                spans[-1][1:] = [max(wb, spans[-1][1]), spans[-1][2], b]
+            else:
+                spans.append([wa, wb, a, b])
+        mine = [(p["k0"], p["k0"] + p["frames"]) for p in patches.values() if p["piece"] == k]
+        for wa, wb, a, b in spans:
             name = f"{k}h{a}"
-            if name in patches:
-                continue
             k0 = start + 80 * (wa - 1)
+            if name in patches or any(lo < k0 + 93 + 80 * (wb - wa) and k0 < hi for lo, hi in mine):
+                continue
             patches[name] = {"piece": k, "k0": k0, "frames": 93 + 80 * (wb - wa), "bad": [start + a, start + b],
                              "lines": lines[k][wa - 1:wb],
                              "picture": str(frame_png(src, 80 * (wa - 1), job.p(f"start_{name}.png")))}
             job.log(f"third hand in {k} at {(start + a) / FPS:.1f}-{(start + b) / FPS:.1f} s: patch {name}, windows {wa}-{wb}")
     job.save()
     for rnd, seed in enumerate((1777, 2777)):
-        todo = [n for n, p in patches.items() if not p.get("ok")]
+        todo = [n for n, p in patches.items() if not p.get("ok") and not p.get("gave_up")]
         if not todo:
             break
-        got = render(job, f"h{rnd}", [(n, patches[n]["k0"], patches[n]["frames"], patches[n]["lines"], patches[n]["picture"]) for n in todo], seed)
+        got = render(job, f"h{len(list(job.dir.glob('render_h*.log')))}", [(n, patches[n]["k0"], patches[n]["frames"], patches[n]["lines"], patches[n]["picture"]) for n in todo], seed)
         for n, f in got.items():
             p = patches[n]
-            bad = [x for x in hands3(job, f, 1) if p["bad"][0] - 25 <= p["k0"] + x <= p["bad"][1] + 25]
+            clasped = job.s["views"][p["piece"]]["pose"] in CLASPED
+            bad = [x for x in hands3(job, f, 1, clasped) if p["bad"][0] - 25 <= p["k0"] + x <= p["bad"][1] + 25]
             r = check(f, p["frames"])
             ok = r["ok"] and len(bad) <= 1
             job.log(n, "seed", seed, "third hand frames left:", len(bad), r)
             if ok or not p.get("file"):
                 p.update(file=f.name, ok=ok, seed=seed, left=len(bad))
         job.save()
+    for p in patches.values():
+        p["gave_up"] = not p.get("ok")  # two re-rolls each; a later run of this stage doesn't try them again
+    job.save()
     job.done("hands", patches=len(patches), fixed=sum(bool(p.get("ok")) for p in patches.values()))
 
 
@@ -510,7 +550,10 @@ def stage_join(job):
     pieces = {k: (tuple(v), flickered(job, job.p(job.s["rendered"][k]["file"]), views[k]["picture"]), views[k]["pose"])
               for k, v in job.s["pieces"].items()}
     patches = {n: ((p["k0"], p["frames"]), flickered(job, job.p(p["file"]), views[p["piece"]]["picture"]), tuple(p["bad"]))
-               for n, p in job.s.get("patches", {}).items() if p.get("file")}
+               for n, p in job.s.get("patches", {}).items() if p.get("file") and p.get("ok")}
+    for n, p in job.s.get("patches", {}).items():
+        if not p.get("ok"):  # a re-roll that still has the fault isn't worth two joins
+            job.log(f"patch {n} still has its fault after the re-rolls; left out, the piece plays as rendered")
     total = int(round(job.s["stages"]["audio"]["seconds"] * FPS))
     plan = joins.build(pieces, patches, total, job.p("mix.wav"), job.p("song.mp4"), log=job.log,
                        words=json.loads(job.p("words.json").read_text()))
@@ -548,7 +591,10 @@ def stage_finish(job):
     # A change of view dissolves two poses for a second (four hands for a moment): not a third hand. Nor is a
     # lone frame, which is a misread (the Ashtray test, Dec 9: one hand on the microphone, read twice).
     views = [(s, s + n_) for s, _, _, how, n_ in job.s["stages"]["join"]["plan"] if how == "view"]
-    found = [f for f in hands3(job, raw, 5) if not any(a <= f < b for a, b in views)]
+    starts = sorted((0 if i == 0 else next((s + n_ // 2 for s, _, t, how, n_ in job.s["stages"]["join"]["plan"] if how == "view" and t == k), v[0]),
+                     job.s["views"][k]["pose"] in CLASPED) for i, (k, v) in enumerate(sorted(job.s["pieces"].items(), key=lambda x: x[1][0])))
+    clasped = lambda f: [c for s, c in starts if s <= f][-1]  # noqa: E731
+    found = [f for f in hands3(job, raw, 5, clasped) if not any(a <= f < b for a, b in views)]
     left = [f for r in runs_of(found, 10) for f in range(r[0], r[1] + 1, 5)]
     eyes = subprocess.run([sys.executable, HERE / "eyecheck.py", raw], capture_output=True, text=True).stdout.strip().split("\n")[-1]
     subprocess.run([sys.executable, HERE / "lipcheck.py", raw, job.p("her_16k.wav"), job.p("words.json"), job.p("lips")],
@@ -654,8 +700,9 @@ def song_sheet(clip, name=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["new", "run", "status", "approve"])
+    ap.add_argument("cmd", choices=["new", "run", "status", "approve", "redo", "patch"])
     ap.add_argument("sid")
+    ap.add_argument("what", nargs="?", help="redo: the pieces, e.g. P2 or P2,P5; patch: the stretch in song seconds, e.g. 171.0-171.5")
     ap.add_argument("--picture")
     ap.add_argument("--outfit", default="velvet")
     ap.add_argument("--voice", default="song", choices=["song", "her"])
@@ -700,6 +747,38 @@ def main():
         return print(json.dumps({k: job.s.get(k) for k in ("sid", "wearing", "stages")}, indent=1))
     if a.cmd == "approve":
         return stage_approve(job)
+    if a.cmd == "redo":
+        # After Donny's review: a piece again from its view's start picture as it is now (a picture put right),
+        # then join and finish again. Its patches go with it. Then: job.py run <id>.
+        for k in a.what.split(","):
+            assert k in job.s["pieces"], k
+            job.s["rendered"].pop(k, None)
+            for n in [n for n, p in job.s.get("patches", {}).items() if p["piece"] == k]:
+                del job.s["patches"][n]
+        for st in ("render", "hands", "join", "finish"):
+            job.s["stages"].pop(st, None)
+        job.save()
+        return job.log("redo:", a.what, "(then: job.py run", a.sid + ")")
+    if a.cmd == "patch":
+        # After Donny's review: a stretch he didn't like (a jerk, a strange face) gets a fresh take of its windows,
+        # like a third hand does. Then: job.py run <id>.
+        t0, t1 = (float(x) for x in a.what.split("-"))
+        a_, b_ = int(t0 * FPS), int(math.ceil(t1 * FPS))
+        k = max((n for n, v in job.s["pieces"].items() if v[0] <= a_), key=lambda n: job.s["pieces"][n][0])
+        start, frames = job.s["pieces"][k]
+        lines = json.loads(job.p("lines.json").read_text())[k]
+        la, lb = a_ - start, b_ - start
+        wa = max(1, (max(0, la - 50) - 13) // 80 + 1)
+        wb = min(len(lines), (min(frames - 1, lb + 75) - 13) // 80 + 2)
+        name = f"{k}j{la}"
+        src = job.p(job.s["rendered"][k]["file"])
+        job.s.setdefault("patches", {})[name] = {
+            "piece": k, "k0": start + 80 * (wa - 1), "frames": 93 + 80 * (wb - wa), "bad": [a_, b_], "lines": lines[wa - 1:wb],
+            "picture": str(frame_png(src, 80 * (wa - 1), job.p(f"start_{name}.png")))}
+        for st in ("hands", "join", "finish"):
+            job.s["stages"].pop(st, None)
+        job.save()
+        return job.log(f"patch by hand in {k} at {t0:.1f}-{t1:.1f} s: {name}, windows {wa}-{wb} (then: job.py run {a.sid})")
     stages = [a.only] if a.only else [s for s in STAGES if s not in job.s.get("stages", {})]
     for st in stages:
         job.log("stage", st)

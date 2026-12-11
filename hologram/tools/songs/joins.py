@@ -141,8 +141,14 @@ def build(pieces, patches, total, audio, out_path, log=print, words=()):
         joins_.append([place(f, t, lo, hi, norm), f, t])
     joins_ += views
     # Patches go inside their piece's own stretch, between the joins on either side.
+    placed = []
     for name, ((k0, frames), _, (ba, bb)) in sorted(patches.items(), key=lambda x: x[1][0][0]):
         piece = max((n for n in order if span[n][0] <= k0), key=lambda n: span[n][0])
+        if any(lo < k0 + frames and k0 < hi for lo, hi in placed):
+            # Two patches over the same frames would be dissolved into each other (Soft As The Night, Dec 11).
+            log(f"patch {name} overlaps an earlier patch of {piece}; left out")
+            continue
+        placed.append((k0, k0 + frames))
         # The joins on either side of the bad stretch (an earlier patch in the same piece makes joins of its own).
         before = max((s + (NV if [s, f_, t] in views else N) for s, f_, t in joins_ if t == piece and s < ba), default=0)
         after = min((s for s, f, _ in joins_ if f == piece and s > ba), default=total)

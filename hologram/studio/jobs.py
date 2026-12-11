@@ -631,9 +631,10 @@ def do_song(job):
     after a Studio restart is watched again if it still runs, else started again (it goes on from its stage).
     A song can't stop partway through a piece, so a pause waits for it to end, as for a build."""
     sid, approve = job["args"]["sid"], bool(job["args"].get("approve"))
-    log = songs.SONGS / sid / "studio.log"
+    outside = bool(job["args"].get("outside"))  # started in a terminal, found by outside_songs: only watched
+    log = songs.SONGS / sid / ("job.log" if outside else "studio.log")
     pos = log.stat().st_size if log.exists() else 0
-    if not running(job):
+    if not running(job) and not outside:
         proc, tag, log = songs.start(sid, approve)
         attach(job, proc, tag)
     while True:
@@ -674,6 +675,27 @@ def add_song(sid, title, outfit=None, approve=False, at=0, auto=False):
         if same:
             return same
     return add("song", {"sid": sid, "title": title, "outfit": outfit, "approve": approve, "auto": auto}, not_before=at)
+
+
+def outside_songs():
+    """A song job started in a terminal (`job.py run <sid>`: a piece done again, a spot patched) joins the work
+    list as a song job that is only watched, so the status button and the list show its step, and no render
+    starts on top of it (Donny, Dec 11: the button said Idle through a morning's re-render)."""
+    while True:
+        time.sleep(20)
+        try:
+            for pid, cmd, sid in songs.outside_runs():
+                approve = cmd == "approve"
+                with lock:
+                    if any(j["kind"] == "song" and j["status"] in ACTIVE and j["args"]["sid"] == sid for j in jobs):
+                        continue
+                    s = songs.state(sid)
+                    title = (s.get("song") or {}).get("title") or songs.catalog().get(sid, {}).get("title", sid)
+                    job = add("song", {"sid": sid, "title": title, "outfit": s.get("outfit"), "approve": approve, "outside": True})
+                    job["pid"], job["tag"] = pid, f"job.py {cmd} {sid}"
+                    save()
+        except Exception:
+            traceback.print_exc()
 
 
 NIGHTLY_FILE = PROJECTS / "songs_nightly.json"
@@ -848,3 +870,4 @@ def start_workers():
         threading.Thread(target=worker, args=(lane,), daemon=True).start()
     threading.Thread(target=notify.loop, args=(lambda: jobs, lock), daemon=True).start()
     threading.Thread(target=nightly_songs, daemon=True).start()
+    threading.Thread(target=outside_songs, daemon=True).start()

@@ -633,6 +633,12 @@ lounge and same for other rooms for the other girls").
   the glass** to approve), what tonight's song will be, and her song wishes. The night's song itself is in
   `songs.py`: at 22:30 her latest song wish renders as a "song" job in the work list, unless other GPU work is due
   or a song waits for review (`studio.json` `"songs": {"auto", "at", "choom"}`). The morning note says how it went.
+  While a song is made, the status button (top right, "Idle" when nothing runs) says where it is, for example
+  "Song · rendering her pieces 12/116" (windows of about 3 s each), "Song · checking her hands 3/6" (pieces),
+  "Song · rendering 2 spots again (a third hand) 1/6", "Song · joining the pieces", "Song · the last checks"; the
+  work list under it shows the same with "step 4 of 7" and the time left. A song job started in a terminal
+  (`job.py run <sid>`, after `redo` or `patch`) is found within 20 s and shown the same way, marked "started by
+  hand, watched here"; nothing else starts on the GPU until it ends (`jobs.outside_songs`, Dec 11).
 - **Places she goes and stays a while** (any look with an activity: the patio, by her campfire, at the fence, a
   campfire circle seat) show her picture there and the clothes she wears only there (patio@coolstargazecardigan),
   with their clips: on the glass, kept, to review, planned, and the clips that take her there and back. Its

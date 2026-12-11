@@ -35,7 +35,7 @@ import closet  # noqa: E402
 from clip_roles import clip_role  # noqa: E402
 
 STATUSES = ("planned", "queued", "rendered", "kept", "dropped")
-NOT_CHOOMS = {"jobs", "worklist", "notify", "schedule", "moves"}  # json files in studio/ that aren't Choom projects
+NOT_CHOOMS = {"jobs", "worklist", "notify", "schedule", "moves", "songs_nightly"}  # json files in studio/ that aren't Choom projects
 BUILD_MINUTES_PER_CLIP = 2.5  # masks, depth and relief of one new clip in a build (October 2026 builds)
 TAKES = CLIPS / "takes"  # earlier takes of re-rolled clips (render.collect)
 WHEN_WORDS = ("cold", "cool", "hot", "evening", "day", "night", "chosen")  # an outfit's name starts with when she wears it

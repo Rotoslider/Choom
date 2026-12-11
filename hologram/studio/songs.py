@@ -15,6 +15,7 @@ repeated). Studio settings:
 """
 import json
 import re
+from pathlib import Path
 import subprocess
 import time
 
@@ -24,8 +25,8 @@ SONGS = WORKSPACE / "songs"
 PY = HOLOGRAM / ".venv-songs" / "bin" / "python"
 JOB = HOLOGRAM / "tools" / "songs" / "job.py"
 STAGES = ["audio", "words", "lines", "render", "hands", "join", "finish"]
-STAGE_WORDS = {"audio": "voice and band apart", "words": "her words", "lines": "her lines", "render": "rendering",
-               "hands": "hands checked and patched", "join": "joining the pieces", "finish": "the last checks"}
+STAGE_WORDS = {"audio": "voice and band apart", "words": "her words", "lines": "her lines", "render": "rendering her pieces",
+               "hands": "checking her hands", "join": "joining the pieces", "finish": "the last checks"}
 MIN_PER_WINDOW = 3.6  # Stay Like That, Dec 9: 90 windows in 324 minutes
 DEFAULTS = {"auto": True, "at": "22:30", "choom": "genesis"}
 
@@ -132,30 +133,102 @@ def start(sid, approve=False):
 
 
 WINDOW = re.compile(r"Prompt (\d+)/(\d+), Sliding Window (\d+)/(\d+)")
+AFTER_RENDER_MIN = 30  # hands, joining and the last checks of a song with nothing to patch (Dec 11)
+
+
+def commands():
+    """Every process's command line, for finding a song job or its Wan2GP render: [(pid, [args])]."""
+    out = []
+    for d in Path("/proc").iterdir():
+        if d.name.isdigit():
+            try:
+                out.append((int(d.name), (d / "cmdline").read_bytes().decode(errors="replace").split("\0")))
+            except OSError:
+                pass
+    return out
+
+
+def outside_runs():
+    """Song jobs running now, however they were started (the Studio's own, or `job.py run <sid>` typed in a
+    terminal): [(pid, "run" | "approve", sid)]."""
+    out = []
+    for pid, args in commands():
+        for i, a in enumerate(args[:-2]):
+            if a.endswith("tools/songs/job.py") and args[i + 1] in ("run", "approve") and (SONGS / args[i + 2] / "job.json").exists():
+                out.append((pid, args[i + 1], args[i + 2]))
+    return out
+
+
+def rendering(sid):
+    """The tag of this song's queue that Wan2GP renders right now ("r0", "h1"), else None."""
+    mark = str(SONGS / sid / "queue_")
+    for _, args in commands():
+        for a in args:
+            if a.startswith(mark) and a.endswith(".zip"):
+                return a[len(mark):-4]
+    return None
+
+
+def windows(sid, tag):
+    """Windows done and in all in the queue Wan2GP renders (its warm-up is prompt 1 and isn't counted)."""
+    folder = SONGS / sid
+    tasks = read(folder / f"queue_{tag}" / "queue.json", [])[1:]
+    sizes = [1 + (int(t["params"].get("video_length", 93)) - 93) // 80 for t in tasks]
+    done = 0
+    try:
+        with open(folder / f"render_{tag}.log", "rb") as f:
+            f.seek(max(0, f.seek(0, 2) - 20000))
+            found = list(WINDOW.finditer(f.read().decode(errors="replace")))
+    except OSError:
+        found = []
+    if found:
+        k, c = int(found[-1].group(1)), int(found[-1].group(3))
+        done = sum(sizes[:max(0, k - 2)]) + (c - 1 if k >= 2 else 0)
+    return min(done, sum(sizes)), sum(sizes), len(sizes)
+
+
+def counted(sid):
+    """Hand counts started since the stage the song is on began (job.log)."""
+    try:
+        with open(SONGS / sid / "job.log", "rb") as f:
+            f.seek(max(0, f.seek(0, 2) - 60000))
+            lines = f.read().decode(errors="replace").splitlines()
+    except OSError:
+        return 0
+    last = max((i for i, l in enumerate(lines) if " stage " in l), default=0)
+    return sum("handcount.py" in l for l in lines[last:])
 
 
 def progress(sid, approve=False):
-    """For the work list: {stage, step, done, total, left}. While it renders, its windows (the warm-up first)."""
+    """For the work list and the status button: {stage, step, done, total, unit, left}. Its windows while Wan2GP renders
+    (the pieces, or the spots rendered again for a third hand); the pieces counted while her hands are checked."""
     if approve:
         return {"step": "onto the glass", "done": 0, "total": 0}
     s = state(sid)
     done_stages = s.get("stages", {})
     at = next((st for st in STAGES if st not in done_stages), STAGES[-1])
     p = {"stage": f"{STAGES.index(at) + 1}/{len(STAGES)}", "step": STAGE_WORDS[at], "done": 0, "total": 0}
-    if at == "render" and s.get("pieces"):
-        sizes = [1 + (frames - 93) // 80 for _, frames in s["pieces"].values()]
-        logs = sorted((SONGS / sid).glob("render_r*.log"), key=lambda f: f.stat().st_mtime)
-        found = None
-        if logs:
-            with open(logs[-1], "rb") as f:
-                f.seek(max(0, f.seek(0, 2) - 20000))
-                found = list(WINDOW.finditer(f.read().decode(errors="replace")))
-        total = sum(sizes)
-        done = 0
-        if found:
-            k, c = int(found[-1].group(1)), int(found[-1].group(3))
-            done = sum(sizes[:max(0, k - 2)]) + (c - 1 if k >= 2 else 0)  # prompt 1 is the warm-up
-        p.update(done=min(done, total), total=total, left=round((total - done) * MIN_PER_WINDOW * 60))
+    pieces = len(s.get("pieces") or {})
+    tag = rendering(sid) if at in ("render", "hands") else None
+    if tag:
+        done, total, items = windows(sid, tag)
+        after = AFTER_RENDER_MIN if at == "render" else 10
+        p.update(done=done, total=total, left=round(((total - done) * MIN_PER_WINDOW + after) * 60))
+        if at == "render" and items < pieces:
+            p["step"] = f"rendering {items} of her {pieces} pieces again" if items > 1 else "rendering one piece again"
+        elif at == "hands":
+            p["step"] = f"rendering {items} spot{'s' if items > 1 else ''} again (a third hand)"
+        p["unit"] = "windows"
+    elif at == "render":
+        p["step"] = "getting ready to render"
+    elif at == "hands" and pieces:
+        n = counted(sid)
+        if n <= pieces:
+            p.update(step="checking her hands", unit="pieces", done=max(0, n - 1), total=pieces)
+        else:
+            p["step"] = "checking the spots rendered again"
+    elif at == "finish":
+        p["step"] = "the last checks (her hands in the whole song)"
     return p
 
 

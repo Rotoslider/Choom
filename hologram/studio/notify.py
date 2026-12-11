@@ -48,7 +48,7 @@ def save():
 
 def job_started(job):
     """A scheduled render or build starting opens a run; so does a song (the night's song starts by itself)."""
-    if (job["kind"] in ("render", "build") and (job.get("not_before") or job.get("after"))) or (job["kind"] == "song" and not job["args"].get("approve")):
+    if (job["kind"] in ("render", "build") and (job.get("not_before") or job.get("after"))) or (job["kind"] == "song" and not job["args"].get("approve") and not job["args"].get("outside")):
         with _lock:
             if not state["run"]:
                 state["run"] = {"opened": time.time(), "jobs": []}

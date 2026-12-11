@@ -2068,6 +2068,7 @@ async function pollJobs() {
     const pill = $('#jobsButton');
     const r = running.find((j) => j.kind === 'render');
     const b = running.find((j) => j.kind === 'build' && j.progress?.total);
+    const sg = running.find((j) => j.kind === 'song');
     const lastFailed = state.jobs.length && state.jobs[state.jobs.length - 1].status === 'failed';
     const wl = state.worklist;
     // Paused, unless a job picked with Run next is on the GPU (then the pill shows that job).
@@ -2077,6 +2078,7 @@ async function pollJobs() {
     $('#jobsText').textContent = held ? `Paused${waiting.length ? ` · ${waiting.length} waiting` : ''}`
       : r ? `${wl.pausing ? holding : 'Rendering '}${r.progress?.done ?? 0}/${r.progress?.total || r.args.clips}`
         : b ? `${wl.pausing ? holding : 'Building '}${b.progress.done}/${b.progress.total}`
+        : sg ? `${wl.pausing ? holding : ''}Song · ${sg.progress?.step || 'working'}${sg.progress?.total ? ` ${sg.progress.done}/${sg.progress.total}` : ''}`
         : running.length ? `${wl.pausing ? holding : ''}${{ build: 'Building', picture: 'Klein', still: 'Still relief', relaunch: 'Reloading the glass', review: 'Checking' }[running[0].kind] || 'Working'}…`
           : waiting.length ? `${waiting.length} waiting` : lastFailed ? 'Last job failed' : 'Idle';
     renderPaused();
@@ -2099,7 +2101,7 @@ function renderJobs() {
     const what = j.kind === 'render' ? `${j.args.clips} clips (${j.args.queue})`
       : j.kind === 'relaunch' ? (j.args.chooms?.length ? `after building ${j.args.chooms.map(nameOf).join(', ')}${j.args.now ? ', now' : ''}` : 'Restart the glass')
         : j.kind === 'selfie' ? `${j.args.label} (H3 Image; a render steps aside for it)`
-          : j.kind === 'song' ? `“${j.args.title}”${j.args.approve ? ' onto the glass' : j.args.outfit ? ` in ${j.args.outfit}` : ''}${j.args.auto ? ' (the night\'s song, her wish)' : ''}${j.args.result ? ` · ${j.args.result}` : ''}`
+          : j.kind === 'song' ? `“${j.args.title}”${j.args.approve ? ' onto the glass' : j.args.outfit ? ` in ${j.args.outfit}` : ''}${j.args.auto ? ' (the night\'s song, her wish)' : ''}${j.args.outside ? ' (started by hand, watched here)' : ''}${j.args.result ? ` · ${j.args.result}` : ''}`
           : j.args.choom || '';
     const when = j.status !== 'waiting' ? '' : j.next ? ', runs next' : j.after ? ' until the render has finished'
       : j.not_before > Date.now() / 1000 ? ` until ${clock(j.not_before)}` : '';
@@ -2108,10 +2110,10 @@ function renderJobs() {
     const renderOn = state.jobs.some((k) => k.kind === 'render' && k.status === 'running' && k.id !== j.id);
     return el('div', { className: `job ${j.status}` },
       el('div', { className: 'row' }, el('span', {}, el('span', { className: 'kind' }, j.kind), ` ${what}`),
-        el('span', { className: 'state' }, `${STATE_WORDS[j.status]}${when}${j.status === 'running' && p.total ? ` · ${p.done}/${p.total} ${p.step || ''}` : ''}`)),
+        el('span', { className: 'state' }, `${STATE_WORDS[j.status]}${when}${j.status === 'running' && p.total ? ` · ${p.done}/${p.total} ${j.kind === 'song' ? p.unit || '' : p.step || ''}` : ''}`)),
       // A build's steps (cut-outs, then reliefs) each count their own clips; its time left counts the rest too.
-      j.status === 'running' && (p.stage || p.left != null) ? el('div', { className: 'state' },
-        [p.stage ? `step ${p.stage.replace('/', ' of ')}` : '', leftWords(p.left)].filter(Boolean).join(' · ')) : null,
+      j.status === 'running' && (p.stage || p.left != null || (j.kind === 'song' && p.step)) ? el('div', { className: 'state' },
+        [p.stage ? `step ${p.stage.replace('/', ' of ')}${j.kind === 'song' && p.step ? `: ${p.step}` : ''}` : j.kind === 'song' ? p.step : '', leftWords(p.left)].filter(Boolean).join(' · ')) : null,
       ['render', 'build', 'song'].includes(j.kind) && j.status === 'running' && p.total ? el('div', { className: 'bar' }, el('i', { style: `width:${pct}%` })) : null,
       j.error ? el('div', { className: 'state' }, j.error) : null,
       j.log?.length && j.status !== 'done' ? el('pre', {}, j.log.slice(-8).join('\n')) : null,
