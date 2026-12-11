@@ -28,6 +28,7 @@ from signal_handler import get_signal_handler
 from choom_client import get_choom_client, get_tts_client, tts_client_for
 from tts_text import strip_markup_for_tts
 from google_client import get_google_client
+import backup_crypto
 from task_config import load_config as load_task_config, save_config as save_task_config, is_task_enabled, is_quiet_period, get_custom_heartbeats
 from nightly_doctor import run_diagnostics
 
@@ -2842,11 +2843,23 @@ Be practical. Only work on things that can actually be accomplished with the too
                 from google.auth.transport.requests import Request
                 google.creds.refresh(Request())
                 logger.info("Refreshed Google credentials before backup upload")
+            date_stamp = datetime.now().strftime('%Y-%m-%d')
+            # Nothing goes to Google unencrypted (2026-12-10, backup_crypto.py): with no
+            # age tool or no public key, nothing is uploaded and the owner hears why.
+            why = backup_crypto.not_ready()
+            if why:
+                local = f" Today's local copy is in data/backups/daily/{date_stamp}." if database_snapshots else ""
+                logger.error(f"Backup not sent to Google Drive: {why}")
+                self.send_message_to_owner(
+                    f"Backup not sent to Google Drive: {why}. Nothing was uploaded unencrypted.{local}",
+                    include_audio=False, choom_name="System",
+                )
+                return
+
             folder_id = self._get_or_create_backup_folder(google)
             if not folder_id:
                 raise RuntimeError("Failed to get/create 'Choom Backup' folder")
 
-            date_stamp = datetime.now().strftime('%Y-%m-%d')
             uploaded = []
             failed: List[str] = []
 
@@ -2854,6 +2867,19 @@ Be practical. Only work on things that can actually be accomplished with the too
                 # Each file on its own: a dropped dev.db upload used to end the
                 # whole job, so the small files after it were never sent and
                 # the message named only the error (2026-10-30).
+                work = tempfile.mkdtemp(prefix="choom-backup-")
+                try:
+                    try:
+                        sealed = self._encrypt_for_drive(local_path, work)
+                    except Exception as e:
+                        logger.error(f"Not backing up {label}: it could not be encrypted: {e}")
+                        failed.append(f"{label} (not encrypted, so not sent: {e})")
+                        return
+                    send(str(sealed), drive_name + backup_crypto.SUFFIX, label)
+                finally:
+                    shutil.rmtree(work, ignore_errors=True)
+
+            def send(local_path: str, drive_name: str, label: str) -> None:
                 size = os.path.getsize(local_path)
                 prefix = drive_name.split(date_stamp)[0]  # "dev-", "memories-", ...
                 self._make_room_on_drive(google, folder_id, prefix, size)
@@ -3024,8 +3050,14 @@ Be practical. Only work on things that can actually be accomplished with the too
                             arcname = f"{choom_slug}/{f.relative_to(selfie_dir)}"
                             tar.add(str(f), arcname=arcname)
 
-                    drive_name = f"{choom_slug}-{date_stamp}.tar.gz"
-                    result = google.upload_to_drive(archive_path, selfies_folder_id, drive_name)
+                    # Encrypted like the daily backup (backup_crypto.py); one that can't be
+                    # encrypted isn't sent, and the job's failure message says why.
+                    sealed = self._encrypt_for_drive(archive_path, os.path.dirname(archive_path))
+                    drive_name = f"{choom_slug}-{date_stamp}.tar.gz{backup_crypto.SUFFIX}"
+                    try:
+                        result = google.upload_to_drive(str(sealed), selfies_folder_id, drive_name)
+                    finally:
+                        os.unlink(sealed)
                     if result:
                         uploaded.append(drive_name)
                         logger.info(f"Backed up {choom_slug} as {drive_name}")
@@ -3057,6 +3089,10 @@ Be practical. Only work on things that can actually be accomplished with the too
     # next one, and the old ones are only deleted after a good upload.
     DRIVE_BACKUPS_KEEP = 3
     DRIVE_SPACE_MARGIN = 200 * 1024 * 1024
+
+    def _encrypt_for_drive(self, local_path, folder) -> Path:
+        """The encrypted copy of a backup file that goes to Google Drive (backup_crypto.py)."""
+        return backup_crypto.encrypt(local_path, folder)
 
     def _drive_free_bytes(self, google) -> Optional[int]:
         """Free space on the Google account, or None when unknown or unlimited."""

@@ -7,6 +7,7 @@ after dev.db were never sent either. Run:
 venv/bin/python -m unittest test_backup_upload -v
 """
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,6 +16,7 @@ from unittest import mock
 import httplib2
 from googleapiclient.errors import HttpError
 
+import backup_crypto
 import google_client
 import scheduler
 from google_client import GoogleClient, UPLOAD_RESUME_WAITS
@@ -49,6 +51,13 @@ class FakeRequest:
 
 def http_error(status):
     return HttpError(httplib2.Response({"status": status}), b"{}")
+
+
+def plain_seal(path, folder):
+    """Stands in for encryption in the tests that are about uploading."""
+    sealed = Path(folder) / (Path(path).name + ".age")
+    sealed.write_bytes(Path(path).read_bytes())
+    return sealed
 
 
 class UploadResumes(unittest.TestCase):
@@ -124,9 +133,11 @@ class BackupJobKeepsGoing(unittest.TestCase):
             m._create_local_snapshot = lambda: {"dev.db": dev, "memories.db": mem}
             m._get_or_create_backup_folder = lambda g: "folder"
             m._rotate_backups = mock.Mock()
+            m._encrypt_for_drive = plain_seal
             m.send_message_to_owner = mock.Mock()
             with mock.patch.object(scheduler, "get_google_client", return_value=google), \
                     mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
+                    mock.patch.object(scheduler.backup_crypto, "not_ready", return_value=""), \
                     mock.patch.object(scheduler, "APP_ROOT", str(root)):
                 m._backup_databases()
 
@@ -220,14 +231,146 @@ class DriveRoom(unittest.TestCase):
             m._create_local_snapshot = lambda: {"dev.db": dev, "memories.db": mem}
             m._get_or_create_backup_folder = lambda g: "folder"
             m._rotate_backups = mock.Mock()
+            m._encrypt_for_drive = plain_seal
             m.send_message_to_owner = mock.Mock()
             with mock.patch.object(scheduler, "get_google_client", return_value=google), \
                     mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
+                    mock.patch.object(scheduler.backup_crypto, "not_ready", return_value=""), \
                     mock.patch.object(scheduler, "APP_ROOT", str(root)):
                 m._backup_databases()
         text = m.send_message_to_owner.call_args[0][0]
         self.assertIn("dev.db (Google Drive is full: 0.0 GB free, it needs 0.0 GB) did not reach Google Drive", text)
         self.assertEqual({c.args[3] for c in m._rotate_backups.call_args_list}, {3})
+
+
+AGE = backup_crypto.age_binary()
+
+
+@unittest.skipUnless(AGE and backup_crypto.age_binary("age-keygen"), "age isn't installed")
+class BackupsAreEncrypted(unittest.TestCase):
+    """Nothing goes to Google Drive in the clear (2026-12-10): Donny's memories, chats,
+    API keys and pictures were readable by Google and by anyone in the account."""
+
+    def setUp(self):
+        self.keys = tempfile.TemporaryDirectory()
+        keys = Path(self.keys.name)
+        subprocess.run([backup_crypto.age_binary("age-keygen"), "-o", str(keys / "key.txt")], check=True, capture_output=True)
+        public = subprocess.run([backup_crypto.age_binary("age-keygen"), "-y", str(keys / "key.txt")],
+                                check=True, capture_output=True, text=True).stdout
+        (keys / "recipients.txt").write_text(public)
+        env = mock.patch.dict(os.environ, {"CHOOM_BACKUP_KEY_DIR": str(keys)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(self.keys.cleanup)
+
+    def run_backup(self, root):
+        dev, mem = root / "dev.db", root / "memories.db"
+        dev.write_bytes(b"SQLite format 3\x00 Donny's chats " * 1000)
+        mem.write_bytes(b"SQLite format 3\x00 her memories " * 1000)
+        (root / ".env").write_text("SECRET_KEY=do-not-show-google\n")
+        (root / "data/reference-images").mkdir(parents=True)
+        (root / "data/reference-images/face.png").write_bytes(b"png")
+        sent = {}
+
+        def upload_to_drive(path, folder_id, name):
+            sent[name] = Path(path).read_bytes()
+            return {"id": name}
+
+        google = mock.Mock(creds=None)
+        google.upload_to_drive.side_effect = upload_to_drive
+        m = scheduler.ScheduledTaskManager.__new__(scheduler.ScheduledTaskManager)
+        m._create_local_snapshot = lambda: {"dev.db": dev, "memories.db": mem}
+        m._get_or_create_backup_folder = lambda g: "folder"
+        m._rotate_backups = mock.Mock()
+        m._make_room_on_drive = mock.Mock()
+        m.send_message_to_owner = mock.Mock()
+        with mock.patch.object(scheduler, "get_google_client", return_value=google), \
+                mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
+                mock.patch.object(scheduler, "APP_ROOT", str(root)):
+            m._backup_databases()
+        return m, sent
+
+    def open_with_key(self, data):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(data)
+            f.flush()
+            return subprocess.run([AGE, "-d", "-i", str(Path(self.keys.name) / "key.txt"), f.name],
+                                  check=True, capture_output=True).stdout
+
+    def test_every_file_goes_up_encrypted_and_opens_with_the_key(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            m, sent = self.run_backup(root)
+            self.assertEqual(sorted(n.split("-20")[0] for n in sent),
+                             ["config-bundle", "dev", "memories", "reference-images"])
+            for name, data in sent.items():
+                self.assertTrue(name.endswith(".age"), name)
+                self.assertTrue(data.startswith(b"age-encryption.org/v1"), name)
+                for secret in (b"Donny's chats", b"her memories", b"do-not-show-google", b"SQLite format"):
+                    self.assertNotIn(secret, data, name)
+            dev = next(d for n, d in sent.items() if n.startswith("dev-"))
+            self.assertEqual(self.open_with_key(dev), (root / "dev.db").read_bytes())
+            m.send_message_to_owner.assert_not_called()
+
+    def test_no_public_key_means_nothing_is_uploaded_and_he_hears_why(self):
+        (Path(self.keys.name) / "recipients.txt").unlink()
+        with tempfile.TemporaryDirectory() as root:
+            m, sent = self.run_backup(Path(root))
+        self.assertEqual(sent, {})
+        text = m.send_message_to_owner.call_args[0][0]
+        self.assertIn("Backup not sent to Google Drive", text)
+        self.assertIn("Nothing was uploaded unencrypted", text)
+
+    def test_no_age_tool_means_nothing_is_uploaded(self):
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(backup_crypto, "age_binary", return_value=None):
+            m, sent = self.run_backup(Path(root))
+        self.assertEqual(sent, {})
+        self.assertIn("age encryption tool", m.send_message_to_owner.call_args[0][0])
+
+    def test_a_public_key_without_its_private_key_is_caught_before_upload(self):
+        other = subprocess.run([backup_crypto.age_binary("age-keygen")], check=True, capture_output=True, text=True).stdout
+        public = next(line.split(": ", 1)[1] for line in other.splitlines() if line.startswith("# public key: "))
+        (Path(self.keys.name) / "recipients.txt").write_text(public + "\n")
+        with tempfile.TemporaryDirectory() as root:
+            m, sent = self.run_backup(Path(root))
+        self.assertEqual(sent, {})
+        text = m.send_message_to_owner.call_args[0][0]
+        self.assertIn("not encrypted, so not sent", text)
+        self.assertIn("doesn't open with", text)
+
+    def test_without_the_private_key_here_it_still_encrypts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            src = Path(folder) / "memories.db"
+            src.write_bytes(b"her memories")
+            moved = Path(self.keys.name) / "key.txt"
+            data = moved.read_bytes()
+            moved.unlink()
+            sealed = backup_crypto.encrypt(src, folder)
+            moved.write_bytes(data)
+            self.assertEqual(self.open_with_key(sealed.read_bytes()), b"her memories")
+
+    def test_selfie_archives_are_encrypted_too(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            (root / "selfies_eve").mkdir()
+            (root / "selfies_eve/one.png").write_bytes(b"a private picture")
+            sent = {}
+            google = mock.Mock()
+            google.upload_to_drive.side_effect = lambda path, folder, name: sent.setdefault(name, Path(path).read_bytes()) and {"id": name}
+            m = scheduler.ScheduledTaskManager.__new__(scheduler.ScheduledTaskManager)
+            m._get_or_create_backup_folder = lambda g, *a, **k: "folder"
+            m._rotate_backups = mock.Mock()
+            m.send_message_to_owner = mock.Mock()
+            with mock.patch.object(scheduler, "get_google_client", return_value=google), \
+                    mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
+                    mock.patch.object(scheduler, "WORKSPACE_ROOT", str(root)), \
+                    mock.patch.object(scheduler, "APP_ROOT", str(root)):
+                m._backup_selfies()
+        (name, data), = sent.items()
+        self.assertTrue(name.startswith("selfies_eve-") and name.endswith(".tar.gz.age"), name)
+        self.assertTrue(data.startswith(b"age-encryption.org/v1"))
+        m.send_message_to_owner.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -253,6 +253,41 @@ The following tasks run automatically:
    - Only the Next.js API is exposed via ngrok
    - ngrok URL is not publicly advertised
 
+### Encrypted Google Drive backups
+
+The daily 5 AM backup (`db_backup`) sends dev.db, memories.db, a config bundle (the
+`.env` files and the Google token) and the reference images to the Drive folder
+"Choom Backup"; the weekly `selfie_backup` sends selfie archives. All of them are
+encrypted with [age](https://age-encryption.org) before they leave the machine
+(`backup_crypto.py`), so Google, or anyone who gets into the Google account, sees
+only noise. They are named `dev-2026-12-11.db.age`, `config-bundle-….tar.gz.age`, …
+
+The keys live outside the repo in `~/.config/choom-backup/` (folder 700, files 600):
+
+- `recipients.txt`: the public key. Encrypting needs only this.
+- `key.txt`: the private key. Opening a backup needs it. The bridge also uses it to
+  check that each encrypted copy opens and matches before it is sent.
+
+Make them once (age 1.3+ makes a post-quantum key, which needs age 1.3+ to open):
+
+```bash
+brew install age
+mkdir -m 700 ~/.config/choom-backup && cd ~/.config/choom-backup
+age-keygen -o key.txt && age-keygen -y key.txt > recipients.txt && chmod 600 *
+```
+
+Restore: download the file from Drive, then
+
+```bash
+age -d -i ~/.config/choom-backup/key.txt dev-2026-12-11.db.age > dev.db
+age -d -i ~/.config/choom-backup/key.txt config-bundle-2026-12-11.tar.gz.age | tar xz
+```
+
+**Lose `key.txt` and every encrypted backup is lost with it.** Keep copies away
+from this machine, and never on Google Drive. If age or the public key is missing,
+nothing is uploaded (never unencrypted) and the owner gets a Signal message saying why.
+Tests: `venv/bin/python -m unittest test_backup_upload -v`.
+
 ### Optional Additional Security
 
 If you want extra protection:
