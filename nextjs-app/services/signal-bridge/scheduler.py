@@ -33,6 +33,9 @@ import backup_crypto
 # Where the Choom TTS services keep the voice clips they clone (voices, voices-prepared,
 # voices-drama3: launchd/install-launchd.sh); backed up with the daily backup.
 VOICES_ROOT = os.path.expanduser("~/Library/Application Support/Choom")
+# The password vault's data (Vaultwarden on this Mac, launchd local.vaultwarden); backed up daily
+# when it exists.
+VAULT_DATA = os.path.expanduser("~/Library/Application Support/Vaultwarden")
 from task_config import load_config as load_task_config, save_config as save_task_config, is_task_enabled, is_quiet_period, get_custom_heartbeats
 from nightly_doctor import run_diagnostics
 
@@ -2977,6 +2980,27 @@ Be practical. Only work on things that can actually be accomplished with the too
                 finally:
                     os.unlink(voices_path)
 
+            # The password vault (Vaultwarden, ~/opt/vaultwarden/README.md; 2026-12-10): a
+            # consistent copy of its database with its keys and attachments. The items in it are
+            # already encrypted with the owner's master password; this is the copy away from home.
+            vault = Path(VAULT_DATA)
+            if (vault / "db.sqlite3").is_file():
+                stage = tempfile.mkdtemp(prefix="choom-vault-")
+                try:
+                    self._snapshot_sqlite_database(vault / "db.sqlite3", Path(stage) / "db.sqlite3")
+                    vault_path = os.path.join(stage, "vaultwarden.tar.gz")
+                    with tarfile.open(vault_path, 'w:gz') as tar:
+                        tar.add(os.path.join(stage, "db.sqlite3"), arcname="vaultwarden/db.sqlite3")
+                        for item in sorted(vault.iterdir()):
+                            if not item.name.startswith("db.sqlite3") and item.name not in ("icon_cache", "tmp"):
+                                tar.add(str(item), arcname=f"vaultwarden/{item.name}")
+                    upload(vault_path, f"vaultwarden-{date_stamp}.tar.gz", "password vault")
+                except Exception as e:
+                    logger.error(f"Password vault backup failed: {e}")
+                    failed.append(f"password vault ({e})")
+                finally:
+                    shutil.rmtree(stage, ignore_errors=True)
+
             if uploaded:
                 logger.info(f"Full backup complete: {', '.join(uploaded)}")
                 keep = self.DRIVE_BACKUPS_KEEP
@@ -2985,6 +3009,7 @@ Be practical. Only work on things that can actually be accomplished with the too
                 self._rotate_backups(google, folder_id, "reference-images-", keep)
                 self._rotate_backups(google, folder_id, "config-bundle-", keep)
                 self._rotate_backups(google, folder_id, "voice-references-", keep)
+                self._rotate_backups(google, folder_id, "vaultwarden-", keep)
             else:
                 logger.warning("Full backup: no files were uploaded")
 

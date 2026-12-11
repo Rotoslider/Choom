@@ -6,7 +6,10 @@ connection drops, and the job stopped at the first error, so the small files
 after dev.db were never sent either. Run:
 venv/bin/python -m unittest test_backup_upload -v
 """
+import io
 import os
+import sqlite3
+import tarfile
 import subprocess
 import tempfile
 import unittest
@@ -139,6 +142,7 @@ class BackupJobKeepsGoing(unittest.TestCase):
                     mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
                     mock.patch.object(scheduler.backup_crypto, "not_ready", return_value=""), \
                     mock.patch.object(scheduler, "VOICES_ROOT", str(root)), \
+                    mock.patch.object(scheduler, "VAULT_DATA", str(root / "vault")), \
                     mock.patch.object(scheduler, "APP_ROOT", str(root)):
                 m._backup_databases()
 
@@ -238,6 +242,7 @@ class DriveRoom(unittest.TestCase):
                     mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
                     mock.patch.object(scheduler.backup_crypto, "not_ready", return_value=""), \
                     mock.patch.object(scheduler, "VOICES_ROOT", str(root)), \
+                    mock.patch.object(scheduler, "VAULT_DATA", str(root / "vault")), \
                     mock.patch.object(scheduler, "APP_ROOT", str(root)):
                 m._backup_databases()
         text = m.send_message_to_owner.call_args[0][0]
@@ -274,6 +279,12 @@ class BackupsAreEncrypted(unittest.TestCase):
         (root / "data/reference-images/face.png").write_bytes(b"png")
         (root / "voices-drama3").mkdir()
         (root / "voices-drama3/eve.wav").write_bytes(b"RIFF her voice")
+        (root / "vault").mkdir()
+        with sqlite3.connect(root / "vault/db.sqlite3") as db:
+            db.execute("create table ciphers (data text)")
+            db.execute("insert into ciphers values ('2.encrypted-item')")
+        (root / "vault/rsa_key.pem").write_text("-----BEGIN PRIVATE KEY-----")
+        (root / "vault/icon_cache").mkdir()
         sent = {}
 
         def upload_to_drive(path, folder_id, name):
@@ -291,6 +302,7 @@ class BackupsAreEncrypted(unittest.TestCase):
         with mock.patch.object(scheduler, "get_google_client", return_value=google), \
                 mock.patch.object(scheduler, "is_task_enabled", return_value=True), \
                 mock.patch.object(scheduler, "VOICES_ROOT", str(root)), \
+                mock.patch.object(scheduler, "VAULT_DATA", str(root / "vault")), \
                 mock.patch.object(scheduler, "APP_ROOT", str(root)):
             m._backup_databases()
         return m, sent
@@ -307,14 +319,22 @@ class BackupsAreEncrypted(unittest.TestCase):
             root = Path(root)
             m, sent = self.run_backup(root)
             self.assertEqual(sorted(n.split("-20")[0] for n in sent),
-                             ["config-bundle", "dev", "memories", "reference-images", "voice-references"])
+                             ["config-bundle", "dev", "memories", "reference-images", "vaultwarden", "voice-references"])
             for name, data in sent.items():
                 self.assertTrue(name.endswith(".age"), name)
                 self.assertTrue(data.startswith(b"age-encryption.org/v1"), name)
-                for secret in (b"Donny's chats", b"her memories", b"do-not-show-google", b"SQLite format", b"RIFF"):
+                for secret in (b"Donny's chats", b"her memories", b"do-not-show-google", b"SQLite format", b"RIFF",
+                               b"BEGIN PRIVATE KEY", b"encrypted-item"):
                     self.assertNotIn(secret, data, name)
             dev = next(d for n, d in sent.items() if n.startswith("dev-"))
             self.assertEqual(self.open_with_key(dev), (root / "dev.db").read_bytes())
+            vault = next(d for n, d in sent.items() if n.startswith("vaultwarden-"))
+            with tarfile.open(fileobj=io.BytesIO(self.open_with_key(vault))) as tar:
+                self.assertEqual(sorted(tar.getnames()), ["vaultwarden/db.sqlite3", "vaultwarden/rsa_key.pem"])
+                with tempfile.TemporaryDirectory() as out:
+                    tar.extractall(out, filter="data")
+                    with sqlite3.connect(Path(out) / "vaultwarden/db.sqlite3") as db:
+                        self.assertEqual(db.execute("select data from ciphers").fetchall(), [("2.encrypted-item",)])
             m.send_message_to_owner.assert_not_called()
 
     def test_no_public_key_means_nothing_is_uploaded_and_he_hears_why(self):
