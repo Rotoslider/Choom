@@ -181,16 +181,78 @@ def worn_in(subject):
     return m.group(1) if m else ""
 
 
-def subject_for(look, wearing):
+# Something she holds in her subject line: ", holding a glowing fire agate heart in front of her".
+HOLDING = re.compile(r"(?:,\s*|\s+and\s+)holding\s+([^,]+)")
+# Her arms in a Klein prompt that took what she held away: "her arms hang relaxed at her sides".
+ARMS = re.compile(r"\bher arms\s+(?:(?:hang|hanging|are|rest|resting|now)\s+)*(?:(?:relaxed|loosely)\s+)?"
+                  r"(at her sides|crossed(?:\s+(?:in front of her|over her chest|under her chest))?)", re.I)
+EMPTY_HANDS = re.compile(r"\b(?:hands are empty|empty hands|empty-handed|holds nothing|holding nothing)\b", re.I)
+
+
+# Where a thing's own words end: "a glowing fire agate heart | in front of her".
+PREPOSITION = r"\s+(?:in front of|in|on|with|at|against|to|close to|over|under|up|around|from|by|resting|tucked)\s"
+# What she has on that isn't her clothes, and so stays when her clothes change if her keep line names it.
+ACCESSORY = re.compile(r"\b(headphones|headset|earbuds|earphones|glasses|spectacles|sunglasses|goggles|visor|earrings?|"
+                       r"necklace|pendant|locket|choker|bracelets?|bangles?|wristwatch|rings?|piercings?|tattoos?|"
+                       r"implants?|hair ?clips?|hairpins?|barrettes?|headband|tiara|circlet|ribbon)\b", re.I)
+
+
+def noun_of(thing):
+    """The word a thing is ("a glowing fire agate heart in front of her" -> "heart")."""
+    thing = re.split(PREPOSITION, thing.strip() + " ", 1)[0]
+    words = re.findall(r"[\w-]+", thing)
+    return words[-1].lower() if words else ""
+
+
+def taken_out(thing, prompt):
+    """Did the Klein prompt take this thing out of the picture ("Take the glowing heart out ...")?"""
+    noun = noun_of(thing)
+    if len(noun) < 3 or not prompt:
+        return False
+    n = re.escape(noun[:-1] if noun.endswith("s") and not noun.endswith("ss") else noun) + r"(?:e?s)?"
+    return bool(re.search(rf"\b(?:take|takes|taking|took|remove|removes|removing|removed|without|no longer)\b[^.:;]*?\b{n}\b", prompt, re.I)
+                or re.search(rf"\b{n}\b[^.:;]*?\b(?:out of the picture|is gone|are gone|removed)\b", prompt, re.I))
+
+
+def let_go(subject, prompt):
+    """Her subject line without what the Klein prompt took out of her hands, and with her arms as it
+    says instead (Dec 10: Optic's band tee kept "holding a glowing fire agate heart" in its subject
+    though the picture had none, and her clips would have brought the heart back)."""
+    arms = ARMS.search(prompt or "")
+    pose = f"her arms {'relaxed ' if 'sides' in arms.group(1) else ''}{arms.group(1)}" if arms else ""
+
+    def drop(m):
+        if not (taken_out(m.group(1), prompt) or EMPTY_HANDS.search(prompt or "")):
+            return m.group(0)
+        return f", {pose}" if pose and "arms" not in subject else ""
+    return HOLDING.sub(drop, subject)
+
+
+def subject_for(look, wearing, prompt=""):
     """Her subject line in the new clothes: from the look's wardrobe template ("... wearing {wearing},
-    glows softly against ..."), or by swapping the clothes in her subject line."""
-    if look.get("wardrobe"):
-        return look["wardrobe"].replace("{wearing}", wearing.strip().rstrip("."))
+    glows softly against ..."), or by swapping the clothes in her subject line. What the Klein prompt
+    kept of what she had on stays (Optic's headphones: they were in the same "wearing ..." as her
+    t-shirt and went with it), and what it took out of the picture goes (let_go)."""
+    wearing = (wearing or "").strip().rstrip(".")
     subject = look.get("subject", "")
-    m = re.search(r"wearing (.+?)(, (?:glows|glowing|softly|against|her|in |standing|holding))", subject)
-    if m:
-        return subject[:m.start(1)] + wearing + subject[m.end(1):]
-    return re.sub(r",? against a", f", wearing {wearing}, against a", subject, count=1)
+    if not wearing:
+        pass
+    elif look.get("wardrobe"):
+        subject = look["wardrobe"].replace("{wearing}", wearing)
+    elif (was := (look.get("wearing") or "").strip().rstrip(".")) and was in subject:
+        subject = subject.replace(was, wearing, 1)  # its own clothes, word for word: the rest stays as it is
+    elif m := re.search(r"wearing (.+?)(, (?:glows|glowing|softly|against|her|in |standing|holding))", subject):
+        keep, said = (kept_in(prompt) or look.get("kleinKeep") or "").lower(), (subject[:m.start()] + wearing).lower()
+        stays = []
+        for item in (i.strip() for i in re.split(r",\s*(?:and\s+)?|\s+and\s+", m.group(1))):
+            what = [w.lower() for w in ACCESSORY.findall(re.split(PREPOSITION, item + " ", 1)[0])]
+            if what and re.search(rf"\b{what[-1]}", keep) and not re.search(rf"\b{what[-1]}", said) and not taken_out(item, prompt):
+                stays.append(item)
+        clothes = f"{', '.join(stays)} and {wearing}" if stays else wearing
+        subject = subject[:m.start(1)] + clothes + subject[m.end(1):]
+    else:
+        subject = re.sub(r",? against a", f", wearing {wearing}, against a", subject, count=1)
+    return let_go(subject, prompt)
 
 
 def run(choom, look_id, source, prompt, count=3, seed=31, log=print, refs=()):
@@ -291,7 +353,7 @@ def adopt(proj, look_id, draft, wearing=None, prompt=None, base_look=None, repla
             fade_edges(target)
         was = (place.get("does") or "").strip().rstrip(".")
         now = (does or "").strip().rstrip(".") or was
-        subject = subject_for(place, wearing) if wearing else place.get("subject", "")
+        subject = subject_for(place, wearing, prompt)
         if now != was:
             subject = subject.replace(was, now) if was and was in subject else f"{subject.rstrip('. ')}, {now}"
         proj.looks[look_id] = {
@@ -340,7 +402,7 @@ def adopt(proj, look_id, draft, wearing=None, prompt=None, base_look=None, repla
         top = base.get("wearing") or (worn_in(base.get("subject")) if not on_full else "")
         if outfit and kind == "full" and wearing and top and top.lower() not in wearing.lower():
             wearing = f"{top}, {wearing.strip().rstrip('.')}"
-        subject = (subject_for(base, wearing) if wearing else base.get("subject", "")).rstrip(". ")
+        subject = subject_for(base, wearing, prompt).rstrip(". ")
         if kind == "full" and not on_full and re.search(r",\s*(?:her )?arms crossed(?: in front of her)?", subject):
             # A full body stands relaxed (pictures.full_keep); her waist-up pose stays out of its line.
             subject = re.sub(r",\s*(?:her )?arms crossed(?: in front of her)?", "", subject).replace(
@@ -363,7 +425,7 @@ def adopt(proj, look_id, draft, wearing=None, prompt=None, base_look=None, repla
         klein_keep = kept_in(prompt) or base.get("kleinKeep")
         proj.looks[look_id] = {
             "picture": target.name,
-            "subject": subject_for(base, wearing) if wearing else base.get("subject", ""),
+            "subject": subject_for(base, wearing, prompt),
             "ending": base.get("ending", ""),
             **({"keep": base["keep"]} if base.get("keep") else {}),
             **({"kleinKeep": klein_keep} if klein_keep else {}),

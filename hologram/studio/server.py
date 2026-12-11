@@ -801,7 +801,7 @@ class Handler(BaseHTTPRequestHandler):
                 if "wearing" in data and data.get("subject", look.get("subject", "")) == look.get("subject", ""):
                     wearing = str(data["wearing"]).strip().rstrip(".")
                     if wearing:
-                        data["subject"] = pictures.subject_for(look, wearing)
+                        data["subject"] = pictures.subject_for(look, wearing, look.get("klein", ""))
                     data["wearing"] = wearing
                 for key in ("subject", "ending", "keep", "picture", "wardrobe", "kleinKeep", "wearing", "closetWearing", "closetName"):
                     if key in data:
