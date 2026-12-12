@@ -311,7 +311,8 @@ def catalog_song(workspace, what):
     return max(hits, key=lambda h: h[0])[1:] if hits else None
 
 
-PLAIN = {"black", "white", "dress", "with", "and", "the", "her", "gown", "long", "thin", "small", "wide", "high", "soft"}
+PLAIN = {"black", "white", "dress", "with", "and", "the", "her", "gown", "long", "thin", "small", "wide", "high", "soft",
+         "lounge", "stage", "closet", "clothes", "outfit", "song", "sing"}  # every song wish says "your lounge closet clothes"
 
 
 def lounge_outfit(workspace, cid, what):

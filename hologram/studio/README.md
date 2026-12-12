@@ -622,14 +622,28 @@ with a new seed; the old takes stay in each clip's history, and its clips come o
 their new takes are kept. Fix the look's subject line too ("clean neutral light", not "soft warm
 light") before rendering.
 
+**Her clothes in another look's pose** (Dec 12): choose the **Look**, then set **Starts from** to another
+waist-up look. Klein gets that look's picture and "Change her clothes: she now wears" this look's clothes, so she
+stands as she does there (Optic's white tank top, upright with her arms at her sides like her band tee, in
+place of the one bent over her heart). When you pick a version the look's **Subject** becomes the other look's
+with these clothes in it, so its clips aren't told about a heart the picture no longer has. The line under the
+form says which of the two you're getting. (Before this the instruction asked only for truer colour and to
+"keep her clothes", so the other look's clothes came back, and the clips changed her into the old Subject's
+clothes and back.)
+
+Text typed into a look's card and not yet saved now stays through a redraw of the cards (another tab and back,
+a picture picked). It used to go back to the saved text without a word, and Save then saved the old text.
+
 ### Places
 
 Her places, a card each (Dec 10; Donny: "a way in the Glass Studio to see, review and build these clips for her
 lounge and same for other rooms for the other girls").
 
 - **The lounge** (Genesis) is a show, made outside her looks by the song job (`tools/songs/`): her lounge closet
-  (each stage outfit with its five views, click one for full size, and how it was made), her wishes for stage
-  clothes (Made it / Let go), and her songs: on the glass, made and waiting for review (double-click to watch, then the
+  (each stage outfit with its views, click one for full size, and how it was made), her wishes for stage
+  clothes (**Make it** / Made it / Let go), **+ New stage outfit** and "More views" on each outfit (Dec 12,
+  `stage.py`: Klein drafts of her in the clothes, takes of each view ticked, your picks into her lounge closet;
+  the steps are in `tools/songs/README.md`, "New stage clothes"), and her songs: on the glass, made and waiting for review (double-click to watch, then the
   **Put on the glass** button under its picture; the big Build button is for her clips, not her songs), what tonight's song will be, and her song wishes. The night's song itself is in
   `songs.py`: at 22:30 her latest song wish renders as a "song" job in the work list, unless other GPU work is due
   or a song waits for review (`studio.json` `"songs": {"auto", "at", "choom"}`). The morning note says how it went.

@@ -443,3 +443,18 @@ select.model-choice:hover { color: var(--fg); }
 .stage-about p { font-size: 12px; max-width: 900px; }
 .place-does { font-size: 12px; margin: 0 0 4px; max-width: 900px; }
 .place-actions { display: flex; gap: 8px; margin-top: 10px; }
+
+/* Stage clothes made on the lounge card (Dec 12). */
+.stage-view.picked img { outline: 3px solid var(--tint, #9fb4ff); outline-offset: 1px; }
+.stage-view button { display: block; margin: 4px auto 0; font-size: 11px; padding: 3px 8px; }
+.stage-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 6px 0 10px; font-size: 13px; }
+.stage-tick { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.stage-takes { margin: 8px 0; }
+.stage-making { border: 1px dashed var(--line, #444); border-radius: 8px; padding: 10px 12px; }
+.stage-new, .stage-more, .stage-again { margin: 8px 0 12px; }
+.stage-new summary, .stage-more summary, .stage-again summary { cursor: pointer; font-size: 13px; }
+.stage-new label, .stage-again label { display: block; margin: 6px 0; }
+.stage-new input, .stage-new textarea, .stage-again textarea { width: 100%; max-width: 720px; }
+.stage-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: 13px; }
+.stage-fix input { flex: 1 1 260px; max-width: 420px; }
+.stage-new label input, .stage-new label textarea, .stage-again label textarea { display: block; margin-top: 4px; }

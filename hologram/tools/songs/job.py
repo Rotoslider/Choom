@@ -341,6 +341,23 @@ def pick_views(job, names):
     sdir = SONGS / "pictures" / job.s["outfit"]
     st = json.loads((sdir / "set.json").read_text())
     wanted = job.s.get("views_wanted") or []
+    # Dec 12 (Donny: three songs looked like "the same thing with different music"): with more views than
+    # pieces, a song takes the views she has sung in least in ANY of her stage clothes, so a new outfit doesn't
+    # start over with the same five. A view marked "new" in views.json hasn't been through a test song yet and
+    # is only used when --views names it (a short test first: `new <id> --test 36 --views ...`).
+    try:
+        untried = {v for v, info in json.loads((HERE / "views.json").read_text()).items() if info.get("new")}
+    except (OSError, ValueError):
+        untried = set()
+    everywhere = {}
+    for f in (SONGS / "pictures").glob("*/set.json"):
+        try:
+            other = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if other.get("choom") == st.get("choom"):
+            for p, u in other.get("used", {}).items():
+                everywhere[p] = everywhere.get(p, 0) + len([x for x in u if x != job.sid])
     out, last = {}, None
     for i, k in enumerate(names):
         if i < len(wanted) and wanted[i] in st["pictures"]:
@@ -348,7 +365,9 @@ def pick_views(job, names):
         else:
             # "middle_only" views (side-on, Donny Dec 9: not for a whole song) never open or close a song, or carry it.
             ok = [p for p in st["pictures"] if p != last and not (i in (0, len(names) - 1) and p in st.get("middle_only", []))]
-            pose = min(ok, key=lambda p: (len(st["used"].get(p, [])) + sum(v["pose"] == p for v in out.values()), list(st["pictures"]).index(p)))
+            ok = [p for p in ok if p not in untried] or ok
+            pose = min(ok, key=lambda p: (sum(v["pose"] == p for v in out.values()), everywhere.get(p, 0),
+                                          len(st["used"].get(p, [])), list(st["pictures"]).index(p)))
         out[k] = {"pose": pose, "picture": str(sdir / st["pictures"][pose])}
         last = pose
     if not job.test:

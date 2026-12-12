@@ -910,7 +910,20 @@ def glass_answer(request, shown=None):
             # The clothes from her lounge closet, if she named them: the night's song job puts her in them
             # (Glass Studio, jobs.py nightly_song).
             outfit = closet.lounge_outfit(studio_workspace(), cid, what)
-            closet.add_wish(PORTRAITS, cid, "song", what, song=listed[0], title=listed[1]["title"], **({"outfit": outfit} if outfit else {}))
+            # A song asked for in clothes she doesn't have yet (Dec 12: "a fine-gauge knit in warm oatmeal-camel ...
+            # for singing Say It Slow" came in as a song wish only, so Donny had nothing to make the clothes from
+            # and the night's song would have put her in other clothes): the clothes are a stage wish too, and the
+            # song waits for them.
+            new_clothes = not outfit and bool(re.search(
+                r"\b(dress|gown|skirt|blouse|shirt|sweater|knit|cardigan|jacket|coat|trousers|pants|jeans|suit|top|"
+                r"sleeves?|neckline|neck|velvet|silk|satin|lace|wool|cotton|linen|heels|boots)\b", what.lower()))
+            closet.add_wish(PORTRAITS, cid, "song", what, song=listed[0], title=listed[1]["title"],
+                            **({"outfit": outfit} if outfit else {}), **({"needs_outfit": True} if new_clothes else {}))
+            if new_clothes:
+                closet.add_wish(PORTRAITS, cid, "stage", what)
+                return {"ok": True, "done": False, "message": f"\"{listed[1]['title']}\" is on your song list for the lounge, and "
+                        "the clothes you describe are on Donny's list to make for your lounge closet. The song waits for them: "
+                        "once they're made it renders overnight in them, and Donny watches it before it goes on the glass."}
             wearing = closet.lounge(studio_workspace(), cid).get(outfit, {}).get("name") if outfit else None
             return {"ok": True, "done": False, "message": f"\"{listed[1]['title']}\" is on your song list for the lounge"
                     + (f", in your {wearing}" if wearing else " (in the stage clothes you've sung in least; name an outfit "

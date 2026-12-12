@@ -55,6 +55,32 @@ POSES = {
     "sideon": "Side-on: change her pose: she stands turned sideways to her right, toward the band, her body in profile, and looks "
               "back over her left shoulder at the viewer, her left hand on the microphone stand, her right hand loose at her side; " + KEEP_ROOM,
 }
+# More views (Dec 12, Donny: three songs in a row looked like "the same thing with different music"; only the
+# outfit changed). These move her somewhere else in the lounge or bring the camera in, so songs can each use a
+# different handful. KEEP_HER leaves the room free to change around her.
+KEEP_HER = ("keep the dim smoky lounge's warm amber light and haze, {wearing}, her face, her round glasses and her long wavy "
+            "blonde hair exactly the same; her face calm and soft, not smiling, her eyes open, looking at the viewer.")
+POSES.update({
+    "lean": "Leaning on the piano: change the stage a little and her pose: a black grand piano stands right behind her, and she "
+            "leans back against its curve, her two hands resting on the piano's edge on either side of her hips, the chrome "
+            "microphone on its stand in front of her at her lips; " + KEEP_ROOM,
+    "bar": "At the bar: change where she is in the lounge and her pose: she sits on a tall bar stool at the lounge's dark wooden "
+           "bar, turned toward the viewer, her left forearm resting on the bar top beside a small candle, and she holds a chrome "
+           "microphone in her right hand at chin height, a little below her lips; she has two arms only, one on the bar and one "
+           "holding the microphone, and her lap is empty with no hand in it; behind the bar, shelves of bottles glow softly; "
+           + KEEP_HER,
+    "bench": "On the piano bench: change the stage and her pose: she sits on the bench of a black grand piano, turned away from "
+             "the keys to face the viewer, the piano behind her, and she holds a chrome microphone in her right hand at chin "
+             "height, a little below her lips, her left hand resting on her knee; candles on the tables behind her; " + KEEP_HER,
+    "edge": "On the edge of the stage: change her pose: she sits on the front edge of the small wooden stage, her legs folded to "
+            "one side, and she holds a chrome microphone in her right hand at chin height, a little below her lips, her left "
+            "hand resting flat on the stage beside her; the microphone stand stands empty behind her; " + KEEP_ROOM,
+    "closeup": "Close-up: move the camera in close: she is framed from the chest up, her head and shoulders filling the picture, "
+               "the chrome stand microphone just below her lips, her hands and arms below the picture and out of sight; "
+               + KEEP_ROOM,
+})
+WHOLE_PICTURE = {"closeup"}  # the camera is already where it should be: the whole Klein picture is the song frame
+
 # A new stage outfit (Dec 10): the velvet gown's full-size picture with only her clothes changed, so every outfit
 # has the same lounge, light, framing and pose to start from; then the poses above are made from it.
 SWAP = {"standing": "Change her clothes: she now wears {new}. Keep everything else in the picture exactly the same: her pose, "
@@ -101,6 +127,12 @@ def main():
     chosen = SWAP if "--swap" in sys.argv else POSES if "--poses" in sys.argv else VARIATIONS
     only = arg("--only")
     chosen = {k: v.format(**words) for k, v in chosen.items() if not only or k in only.split(",")}
+    # A touch-up of one finished song picture (Dec 12: a hand with an extra finger on a take Donny liked):
+    #   variations.py TAKE.png OUT_DIR --fix "Natural hand: redraw ..." --name bar --count 3
+    # Klein edits the 832x1104 picture as it is; nothing is cropped.
+    fix = "--fix" in sys.argv
+    if fix:
+        chosen = {arg("--name", "fix"): arg("--fix")}
     raw = out / "klein"
     raw.mkdir(exist_ok=True)
     for i, (name, prompt) in enumerate(chosen.items()):
@@ -109,7 +141,7 @@ def main():
             continue
         settings = json.loads((WAN / "settings/flux2_klein_9b_settings.json").read_text())
         settings.update({"model_type": "flux2_klein_9b", "prompt": prompt, "video_prompt_type": "KI",
-                         "image_refs": [str(base.resolve())], "resolution": "1440x1920", "num_inference_steps": 4,
+                         "image_refs": [str(base.resolve())], "resolution": "832x1104" if fix else "1440x1920", "num_inference_steps": 4,
                          "seed": seed + i, "repeat_generation": count, "image_mode": 1})
         (raw / f"settings_{name}.json").write_text(json.dumps(settings, indent=1))
         with open(raw / "wan2gp.log", "a") as log:
@@ -121,7 +153,9 @@ def main():
         mine = [f for f in made if prompt.split(":")[0] in f.name]
         for n, f in enumerate(mine, 1):
             im = cv2.imread(str(f))
-            x, y, w, h = face_crop(im) if ("--poses" in sys.argv or "--swap" in sys.argv) else CROP
+            x, y, w, h = ((0, 0, im.shape[1], im.shape[0]) if fix
+                          else (0, 0, im.shape[1], int(im.shape[1] * 1104 / 832)) if name in WHOLE_PICTURE
+                          else face_crop(im) if ("--poses" in sys.argv or "--swap" in sys.argv) else CROP)
             frame = cv2.resize(im[y:y + h, x:x + w], (832, 1104), interpolation=cv2.INTER_LANCZOS4)
             dst = out / f"{name}_{n}.png"
             cv2.imwrite(str(dst), frame)

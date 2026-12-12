@@ -1,0 +1,47 @@
+{
+ "standing": {
+  "words": "standing at the microphone",
+  "about": "at the stand, her left hand on it; the picture of her in the clothes"
+ },
+ "stool": {
+  "words": "seated on a tall bar stool",
+  "about": "on a tall stool, the stand lowered, her hands on her knees"
+ },
+ "crooner": {
+  "words": "leaning in with both hands on the stand",
+  "about": "leaning in, both hands around the stand"
+ },
+ "handheld": {
+  "words": "the microphone in your hand",
+  "about": "the microphone off its stand in her right hand"
+ },
+ "piano": {
+  "words": "beside the grand piano",
+  "about": "standing at the piano's curve, her left hand on its lid"
+ },
+ "lean": {
+  "words": "leaning back against the piano",
+  "about": "leaning back on the piano, a hand on its edge either side",
+  "new": true
+ },
+ "bar": {
+  "words": "at the bar with the microphone in your hand",
+  "about": "on a stool at the lounge's bar, her left arm on the bar top, microphone in her right hand",
+  "new": true
+ },
+ "bench": {
+  "words": "on the piano bench",
+  "about": "sitting on the piano bench, turned to the room, microphone in her right hand",
+  "new": true
+ },
+ "edge": {
+  "words": "sitting on the edge of the stage",
+  "about": "sitting on the front edge of the stage, microphone in her right hand",
+  "new": true
+ },
+ "closeup": {
+  "words": "close up at the microphone",
+  "about": "the camera close: her head and shoulders, no hands in the picture",
+  "new": true
+ }
+}

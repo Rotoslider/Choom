@@ -197,6 +197,34 @@ ACCESSORY = re.compile(r"\b(headphones|headset|earbuds|earphones|glasses|spectac
                        r"implants?|hair ?clips?|hairpins?|barrettes?|headband|tiara|circlet|ribbon)\b", re.I)
 
 
+def clothes_of(look):
+    """The clothes of a look, without what she has on that isn't clothes (Optic's headphones are in the
+    same "wearing ..." as her tank top): its "She wears", else read from its subject line."""
+    if (look.get("wearing") or "").strip():
+        return look["wearing"].strip().rstrip(".")
+    items = [i.strip() for i in re.split(r",\s*(?:and\s+)?|\s+and\s+", worn_in(look.get("subject"))) if i.strip()]
+    clothes = [i for i in items if not ACCESSORY.search(re.split(PREPOSITION, i + " ", 1)[0])]
+    return ", ".join(clothes[:-1]) + (" and " if len(clothes) > 1 else "") + clothes[-1] if clothes else ""
+
+
+def other_pose(proj, look_id, base):
+    """Is a new picture for look_id, started from the look `base`, that look's clothes in another look's
+    pose? Both waist-up, and not the same look (Dec 12: Optic's main@hot, bent over her heart, started
+    again from main@daytshirt, upright with her arms at her sides)."""
+    waist = ("main", "relaxed")
+    return bool(base and base != look_id and base_of(base) in waist and base_of(look_id) in waist
+                and base in proj.looks and look_id in proj.looks and clothes_of(proj.looks[look_id]))
+
+
+def redo_prompt(proj, look_id, base):
+    """Klein's instruction for a new picture of a look she has. From its own picture: the colour put
+    right. From another waist-up look's picture: that picture with her clothes changed into this look's,
+    so she stands as she does there; a "keep her clothes" prompt gave him the other look's clothes back."""
+    if other_pose(proj, look_id, base):
+        return outfit_prompt(clothes_of(proj.looks[look_id]), proj.looks[base].get("kleinKeep", ""))
+    return TRUE_COLOR_PROMPT
+
+
 def noun_of(thing):
     """The word a thing is ("a glowing fire agate heart in front of her" -> "heart")."""
     thing = re.split(PREPOSITION, thing.strip() + " ", 1)[0]
@@ -329,6 +357,14 @@ def adopt(proj, look_id, draft, wearing=None, prompt=None, base_look=None, repla
         look["picture"] = target.name
         if prompt:
             look["klein"] = prompt
+        if other_pose(proj, look_id, base_look) and wearing:
+            # Her clothes in another look's pose: the picture now has that look's arms and what it holds or
+            # doesn't, so the subject line is that look's with these clothes (its clips are planned again
+            # from it), and Klein keeps for it what he kept here.
+            base = proj.looks[base_look]
+            look["subject"] = subject_for(base, wearing, prompt)
+            if kept_in(prompt) or base.get("kleinKeep"):
+                look["kleinKeep"] = kept_in(prompt) or base["kleinKeep"]
         proj.data.get("drafts", {}).pop(look_id, None)
         return look
     if look_id in proj.looks and not proj.looks[look_id].get("picture"):

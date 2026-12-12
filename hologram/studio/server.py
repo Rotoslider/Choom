@@ -25,6 +25,7 @@ import plan
 import prompts
 import render
 import songs
+import stage
 from config import CFG, CLIPS, PICTURES, PORTRAITS, SHEETS, WORKSPACE, ensure_workspace
 from project import STATUSES, LookHasDropped, Project, base_of, editing, move_names, next_seeds, outfit_of, roles, set_move_name
 from project import closet as closet_mod  # tools/closet.py (wearing: what she wears in a look)
@@ -107,6 +108,7 @@ def songs_now(cid):
     last = songs.read(jobs.NIGHTLY_FILE, {})
     return {"waiting": songs.waiting_review(cid), "wished": songs.wished(cid), "jobs": live,
             "outfits": {k: songs.outfit_card(k, st) for k, st in have.items()},
+            "making": stage.cards(cid), "views": stage.views(),
             "nightly": {"auto": cfg["auto"] and cfg["choom"] == cid, "at": cfg["at"], "last": last,
                         "next": {"sid": picked[0], "title": songs.catalog().get(picked[0], {}).get("title", picked[0]), "outfit": picked[1]} if picked else None,
                         "why": why}}
@@ -386,6 +388,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_file(WEB / parts[1])
         if parts[:2] == ["media", "lounge"] and len(parts) == 4 and NAME.match(parts[2]) and FILE.match(parts[3]):
             return self.send_file(songs.SONGS / "pictures" / parts[2] / parts[3], cache=False)  # a stage outfit's view
+        if (parts[:2] == ["media", "lounge"] and len(parts) == 5 and NAME.match(parts[2]) and NAME.match(parts[3])
+                and FILE.match(parts[4])):  # a take waiting for his pick (swap_1/standing_2.png)
+            return self.send_file(songs.SONGS / "pictures" / parts[2] / parts[3] / parts[4], cache=False)
         if parts[:2] == ["media", "song"] and len(parts) == 3 and NAME.match(parts[2].removesuffix(".mp4")):
             return self.send_file(songs.SONGS / parts[2].removesuffix(".mp4") / "song.mp4", cache=False)
         if parts[0] == "media" and len(parts) == 3 and FILE.match(parts[2]):
@@ -490,6 +495,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.start_build(data)
             if parts == ["api", "song"]:
                 return self.start_song(data)
+            if parts == ["api", "stage"]:
+                return self.stage_work(data)
             if parts == ["api", "models", "default"]:
                 return self.set_model(data)
             if parts == ["api", "selfie"]:  # h3image_server.py borrows the GPU for a Choom's picture
@@ -736,6 +743,8 @@ class Handler(BaseHTTPRequestHandler):
                 source = saved.pop("start", proj.looks[base]["picture"])
                 refs = list(saved.values())
                 wearing = data.get("wearing", "").strip()
+                if kind == "redo":  # its own clothes, when it starts from another look's picture (her pose there)
+                    wearing = pictures.clothes_of(proj.looks[look_id]) if pictures.other_pose(proj, look_id, base) else ""
                 keep = proj.looks[base].get("kleinKeep", "") or (proj.looks["main"].get("kleinKeep", "") if kind in ("place", "placeoutfit") else "")
                 # Clothes for a place: her pose there, only if he gave her a new one (the blanket held at her chest).
                 does = data.get("does", "").strip().rstrip(".") if kind == "placeoutfit" else ""
@@ -749,7 +758,7 @@ class Handler(BaseHTTPRequestHandler):
                 default = {"outfit": lambda: pictures.outfit_prompt(wearing, keep), "full": lambda: pictures.full_prompt(keep, wearing),
                            "asleep": lambda: pictures.asleep_prompt(keep), "place": lambda: pictures.place_prompt(wearing, keep, bool(data.get("scene"))),
                            "placeoutfit": lambda: pictures.place_outfit_prompt(wearing, keep, does, bool(proj.looks[base_of(base)].get("scene"))),
-                           "redo": lambda: pictures.TRUE_COLOR_PROMPT}[kind]
+                           "redo": lambda: pictures.redo_prompt(proj, look_id, base)}[kind]
                 prompt = (data.get("prompt") or "").strip() or default()
                 # The form as he filled it in (when, name, versions too): a discard puts it back to try again.
                 proj.data.setdefault("drafts", {})[look_id] = {"base": base, "kind": kind, "wearing": wearing, "prompt": prompt,
@@ -935,6 +944,73 @@ class Handler(BaseHTTPRequestHandler):
             before = [j["kind"] for j in jobs.jobs if j["id"] < job["id"] and jobs.LANES[j["kind"]] == "gpu"
                       and (j["status"] in jobs.BUSY or (j["status"] == "waiting" and j.get("not_before", 0) <= time.time()))]
             return {"jobs": before, "paused": jobs.worklist["paused"] or jobs.worklist["pausing"]}
+
+    def stage_work(self, data):
+        """Her stage clothes, made on the lounge card (stage.py): {action, choom, key, ...}.
+        new {name, wearing, wish?}: Klein drafts of her in the new clothes · again {wearing?}: more drafts ·
+        pickswap {file} · views {views: [...], count?}: takes of those views · pick {view, file} ·
+        finish: into her lounge closet · discard."""
+        cid = str(data.get("choom") or songs.settings()["choom"])
+        action, key = str(data.get("action") or ""), str(data.get("key") or "")
+        if action != "new" and not stage.KEY.match(key):
+            return self.fail("which stage outfit?")
+        busy = lambda: any(j["kind"] == "stage" and j["status"] in jobs.ACTIVE and j["args"]["key"] == key for j in jobs.jobs)  # noqa: E731
+        job = None
+        try:
+            if action == "new":
+                key = stage.begin(cid, str(data.get("name") or ""), str(data.get("wearing") or ""), str(data.get("wish") or ""))
+                job = jobs.add("stage", {"key": key, "step": "swap", "choom": cid, "name": stage.making(key)["name"]})
+            elif action == "again":
+                m = stage.making(key)
+                if not m or busy():
+                    return self.fail("Klein is still on it" if m else "nothing is being made there")
+                if (stage.folder(key) / "set.json").exists():
+                    return self.fail("that outfit is in her closet: its clothes stay as they are (make a new outfit instead)")
+                if str(data.get("wearing") or "").strip():
+                    m["wearing"] = str(data["wearing"]).strip().rstrip(".")
+                    stage.write(key, m)
+                job = jobs.add("stage", {"key": key, "step": "swap", "choom": cid, "name": m["name"]})
+            elif action == "pickswap":
+                if busy():
+                    return self.fail("Klein is still on it")
+                stage.pick_swap(key, str(data.get("file") or ""))
+            elif action == "views":
+                m = stage.more(key, cid)
+                chosen = [v for v in data.get("views") or [] if v in stage.views() and v != "standing"]
+                if busy():
+                    return self.fail("Klein is still on it")
+                if not chosen:
+                    return self.fail("tick the views to make")
+                if not stage.full_of(key):
+                    return self.fail("pick the picture of her in the new clothes first" if not m["picks"].get("standing")
+                                     else "this outfit's full-size lounge picture is gone, so no more views can be made from it")
+                job = jobs.add("stage", {"key": key, "step": "views", "views": chosen, "count": int(data.get("count") or 2),
+                                         "choom": cid, "name": m["name"]})
+            elif action == "fixhand":  # a take he likes but for one hand: Klein redraws that hand only, three takes
+                m = stage.making(key)
+                view, file = str(data.get("view") or ""), str(data.get("file") or "")
+                if not m or file not in m.get("takes", {}).get(view, []):
+                    return self.fail("no such take")
+                if busy():
+                    return self.fail("Klein is still on it")
+                job = jobs.add("stage", {"key": key, "step": "hand", "views": [view], "file": file, "count": 3,
+                                         "which": str(data.get("which") or "")[:200], "choom": cid, "name": m["name"]})
+            elif action == "pick":
+                stage.pick(key, str(data.get("view") or ""), str(data.get("file") or ""))
+            elif action == "finish":
+                if busy():
+                    return self.fail("Klein is still on it")
+                stage.finish(key)  # the glass reads her lounge closet from these folders (tools/closet.py lounge)
+            elif action == "discard":
+                for j in [j for j in jobs.jobs if j["kind"] == "stage" and j["status"] in jobs.ACTIVE and j["args"]["key"] == key]:
+                    jobs.cancel(j["id"])
+                stage.discard(key)
+            else:
+                return self.fail("no such step")
+        except ValueError as e:
+            return self.fail(str(e))
+        proj = Project.load(cid)
+        return self.send_json({"choom": details(proj), **({"job": job, "ahead": self.ahead(job)} if job else {})})
 
     def start_song(self, data):
         """A song job: {sid, outfit?, at?} makes and renders a song from her list (now, or at `at`, epoch s);

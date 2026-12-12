@@ -265,6 +265,13 @@ version, and every clip in the look is planned again from it; its clips come off
 their new takes are kept. Fix its **Subject** line too (say "clean neutral light", not "soft warm
 light"), then render the clips.
 
+**Her clothes, standing the way she does in another look.** Same form: choose the **Look** that gets the
+picture, then change **Starts from** to the look whose pose you want (both waist-up). The instruction turns
+into "Change her clothes: she now wears ..." with this look's clothes, and the line under the form says so. Pick
+a version: the look's Subject is rewritten from the other look's (its arms, what it holds or doesn't) with
+these clothes, and its clips are planned again. Check the Subject on its card, then render. If a render of that
+look is still waiting or paused, cancel it first: clips already queued keep their old prompt.
+
 ---
 
 ## Tips

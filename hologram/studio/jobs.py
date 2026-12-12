@@ -38,14 +38,15 @@ import notify
 import pictures
 import render
 import songs
+import stage
 from config import CFG, PROJECTS, RUN_TOOLS, WAN2GP_PYTHON
 from project import Project, editing
 
 JOBS_FILE = PROJECTS / "jobs.json"
 WORKLIST_FILE = PROJECTS / "worklist.json"
 LANES = {"render": "gpu", "build": "gpu", "picture": "gpu", "still": "gpu", "review": "cpu", "relaunch": "glass",
-         "selfie": "image", "song": "gpu"}
-BIG = ("render", "picture", "song")  # GPU jobs that don't share the GPU with an H3 Image picture
+         "selfie": "image", "song": "gpu", "stage": "gpu"}
+BIG = ("render", "picture", "song", "stage")  # GPU jobs that don't share the GPU with an H3 Image picture
 SELFIE_HOLD_S = 20 * 60      # longest a picture may hold the GPU before the work list takes it back
 ACTIVE = ("waiting", "running", "paused", "cancelling")
 BUSY = ("running", "cancelling")  # a lane stays taken until its tool has really stopped
@@ -200,6 +201,8 @@ def after_cancel(job):
         render.unqueue(job["args"]["queue"])
     elif job["kind"] == "picture":
         mark_draft(job, "failed")
+    elif job["kind"] == "stage":
+        stage.failed(job["args"]["key"], "cancelled")
 
 
 def mark_draft(job, status):
@@ -626,6 +629,32 @@ def do_picture(job):
         draft["status"] = "ready"
 
 
+def do_stage(job):
+    """Klein pictures for a stage outfit (stage.py): her in the new clothes ("swap"), or takes of her views
+    ("views"). They wait on the lounge card for his pick. One whose Klein ended while the Studio was down keeps
+    the pictures it made."""
+    a = job["args"]
+    key, step, chosen = a["key"], a["step"], a.get("views") or []
+    try:
+        if not a.get("run"):
+            proc, tag, run = stage.start(key, step, chosen, int(a.get("count") or 0), a.get("file", ""), a.get("which", ""))
+            with lock:
+                a["run"] = run
+            attach(job, proc, tag)
+            proc.wait()
+        else:
+            while running(job):
+                time.sleep(2)
+        with lock:
+            if job["status"] != "running":
+                return
+        made = stage.collect(key, step, a["run"], chosen)
+        note(job, f"{len(made)} pictures of her {'in the new clothes' if step == 'swap' else 'views'}: pick on the Places tab")
+    except Exception as e:
+        stage.failed(key, str(e))
+        raise
+
+
 def do_song(job):
     """A song (tools/songs/job.py, songs.py): every stage of it, or onto the glass (args approve). One picked up
     after a Studio restart is watched again if it still runs, else started again (it goes on from its stage).
@@ -732,7 +761,7 @@ def nightly_songs():
 
 
 WORK = {"render": do_render, "build": do_build, "picture": do_picture, "still": do_still, "review": do_review,
-        "relaunch": do_relaunch, "selfie": do_selfie, "song": do_song}
+        "relaunch": do_relaunch, "selfie": do_selfie, "song": do_song, "stage": do_stage}
 
 
 def ready(j, now):

@@ -213,10 +213,40 @@ his channel is for the ones that come out well enough.
 A song by hand: `POST /api/song {"sid": ..., "outfit": ..., "at": epoch}` on the Studio, or `job.py new` +
 `job.py run` as before.
 
-**New stage clothes** (still by hand, with Claude): her wish for clothes "for the lounge" is a stage wish. The
-outfit is made from the velvet gown's full picture with only her clothes changed (`variations.py --swap`, three
-drafts, one picked with two arms and her left hand on the stand), then its four poses (`--poses --wearing ...
---only stool,crooner,handheld,piano`, two takes each, the arms looked at by eye), and a `set.json` like velvet's.
+**New stage clothes** (in Glass Studio since Dec 12; `studio/stage.py`): her wish for clothes "for the lounge" is
+a stage wish. On the Studio's Places tab, the lounge card:
+
+1. **Make it** beside her wish (or **+ New stage outfit**): a name and what she wears, worded for Klein (things to
+   see: colour, cloth, length, sleeves, neckline). Klein changes only her clothes on the velvet gown's full
+   picture (`variations.py --swap`), three drafts. Pick the one with two arms and her left hand on the stand. It is
+   the outfit's `full.png` and its standing view. None right: change the wording, three more.
+2. Tick views, **Make takes** (`--poses`, two takes each), and pick one of each. Open them full size for her arms;
+   the link under the takes is a sheet of every hand enlarged (`handcrops.py --files`): count the fingers.
+3. **Add to her lounge closet** writes `set.json`. She can name it in a song wish from then on.
+
+An outfit she has gets more views, or a new take of one, under "More views" on its row (a replaced view goes to
+its `old/` folder). What's being made is in `songs/pictures/<outfit>/making.json`; a discarded new outfit goes
+to `songs/pictures/discarded/`.
+
+**More views (Dec 12).** Donny, after three songs: "the only thing that changes is the music and the outfit. It's
+like watching the same thing with different music." Five more views, in `views.json` (the list the Studio
+offers), `variations.py` (Klein's wording) and `lines.py` (her hands):
+
+| View | Pose | Her hands, as every line says |
+|---|---|---|
+| lean | leaning back against the piano, the stand in front of her | both on the piano's edge (no gestures) |
+| bar | on a stool at the lounge's bar, bottles behind | right holds the microphone, left forearm on the bar (no gestures) |
+| bench | on the piano bench, turned to the room | right holds the microphone, left on her knee (no gestures) |
+| edge | sitting on the front edge of the stage | right holds the microphone, left flat on the stage (no gestures) |
+| closeup | the camera close: head and shoulders | none in the picture |
+
+Test pictures in the velvet gown: `songs/pictures/velvet_newviews/` (sheet in Videos > Glass shows). They are
+marked `"new": true` in `views.json`: **not sung in yet**, so `job.py` leaves them out unless `--views` names
+them. Try them in a short test (`new <id> --test 36 --outfit <outfit> --views lean,bar,bench,edge,closeup`),
+look at her hands and lips in each, then take `"new"` off the ones that hold.
+
+`job.py` now gives each piece the view she has sung in least across **all** her stage clothes (it counted per
+outfit, so a new outfit would start again with the same five).
 
 **Not caught by any check yet:** a white puff like the one at 1:35 of Just The Echo; lips that read as other
 words (LongCat shuts her lips on the short silences of k and t).

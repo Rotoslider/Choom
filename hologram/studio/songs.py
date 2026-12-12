@@ -105,6 +105,8 @@ def wished(cid):
         if w.get("kind") != "song" or not w.get("song"):
             continue
         e = songs.setdefault(w["song"], {"sid": w["song"], "title": w.get("title", w["song"]), "outfit": None, "last": "", "named": ""})
+        if w.get("needs_outfit") and not w.get("outfit"):
+            e["needs"] = True  # she asked for it in clothes that aren't made yet: it waits for them
         when = w.get("last") or w.get("first") or ""
         e["last"] = max(e["last"], when)
         if w.get("outfit") and when >= e["named"]:
@@ -247,10 +249,14 @@ def pick(cid):
         return None, "a song is waiting for Donny's review"
     have = outfits(cid)
     cat = catalog()
+    waits = ""
     for w in wished(cid):
         if not cat.get(w["sid"], {}).get("fit"):
+            continue
+        if w.get("needs") and w["outfit"] not in have:
+            waits = waits or f"“{w['title']}” waits for the new clothes she asked to sing it in (make them from her wish below)"
             continue
         outfit = w["outfit"] if w["outfit"] in have else least_sung(cid)
         if outfit:
             return (w["sid"], outfit), ""
-    return None, "no song wish waiting"
+    return None, waits or "no song wish waiting"

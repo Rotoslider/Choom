@@ -612,6 +612,7 @@ function loungeCard(sg) {
         el('img', { src: url, alt: `${o.name}, ${v.view}`, loading: 'lazy', onclick: () => window.open(url) }),
         el('figcaption', {}, v.words));
     })),
+    stageTakes(key, sg, o),
     o.about ? el('details', { className: 'stage-about' }, el('summary', {}, 'how it was made'), el('p', { className: 'muted' }, o.about)) : null));
   const stageWishes = (c.wishes || []).filter((w) => w.kind === 'stage');
   const songWishes = (c.wishes || []).filter((w) => w.kind === 'song');
@@ -623,8 +624,9 @@ function loungeCard(sg) {
   const tonight = !n.auto ? 'The night\'s song is off (studio.json songs.auto).'
     : n.next ? `Tonight at ${n.at}: “${n.next.title}” in her ${outfitName(n.next.outfit)} (her latest song wish), if the GPU is free then.`
       : `Tonight at ${n.at}: no song (${n.why}).`;
-  const wishRow = (w, extra) => el('div', { className: 'wish' },
+  const wishRow = (w, extra, first) => el('div', { className: 'wish' },
     el('span', {}, el('b', {}, `“${w.what}”`), ` · asked ${w.times > 1 ? `${w.times} times, last ` : ''}${day(w.last)}${extra || ''}`),
+    first || null,
     el('button', { type: 'button', className: 'ghost', onclick: settle(w, true), tip: 'It\'s made: off her list, onto the list of wishes that came true' }, 'Made it'),
     el('button', { type: 'button', className: 'ghost', onclick: settle(w, false), tip: 'It won\'t be made: take it off her list' }, 'Let go'));
   return el('div', { className: 'place-card' },
@@ -633,7 +635,10 @@ function loungeCard(sg) {
     el('div', { className: 'lane-label' }, 'Her lounge closet'),
     ...outfits,
     stageWishes.length ? el('div', { className: 'lane-label' }, `Her wishes for stage clothes (${stageWishes.length})`) : null,
-    stageWishes.length ? el('div', { className: 'wishes' }, ...stageWishes.map((w) => wishRow(w))) : null,
+    stageWishes.length ? el('div', { className: 'wishes' }, ...stageWishes.map((w) => wishRow(w, '', el('button', {
+      type: 'button', className: 'ghost', onclick: () => stageFromWish(w), tip: 'Start this stage outfit below, with her words as what she wears (edit them for Klein first)' }, 'Make it')))) : null,
+    ...Object.entries(sg.making || {}).filter(([, m]) => !m.inCloset).map(([key, m]) => stageMaking(key, m, sg)),
+    stageForm(),
     el('div', { className: 'lane-label' }, 'Songs'),
     el('p', { className: 'muted' }, tonight, n.last?.said ? ` Last night (${n.last.day}): ${n.last.said}.` : ''),
     making.length ? el('p', {}, ...making.map((j) => `Making now: “${j.args.title}” in her ${outfitName(j.args.outfit)} (${j.status}, see the work list).`)) : null,
@@ -642,7 +647,141 @@ function loungeCard(sg) {
     onGlass.length ? el('div', { className: 'lane-label' }, `On the glass (${onGlass.length})`) : null,
     onGlass.length ? el('div', { className: 'lane on songs' }, ...onGlass.map((name) => songTile(name, title(name.replace(`${state.cid}_song_`, ''))))) : null,
     songWishes.length ? el('div', { className: 'lane-label' }, `Her song wishes (${songWishes.length})`) : null,
-    songWishes.length ? el('div', { className: 'wishes' }, ...songWishes.map((w) => wishRow(w, w.outfit ? ` · in her ${outfitName(w.outfit)}` : ''))) : null);
+    songWishes.length ? el('div', { className: 'wishes' }, ...songWishes.map((w) => wishRow(w,
+      w.outfit ? ` · in her ${outfitName(w.outfit)}` : w.needs_outfit ? ' · in new clothes she describes: the song waits until they are in her lounge closet' : '',
+      w.needs_outfit && !w.outfit ? el('button', { type: 'button', className: 'ghost', onclick: () => stageFromWish(w),
+        tip: 'Start these clothes as a new stage outfit, with her words as what she wears (edit them for Klein: only the clothes). When you add them to her lounge closet, this song is set to be sung in them' }, 'Make its clothes') : null))) : null);
+}
+
+// --- Her stage clothes, made here (Dec 12; studio/stage.py). Until now they were made by hand with Claude, and
+// Donny had no way to make the gown Genesis wished for. Three steps: Klein drafts of her in the new clothes
+// (pick one), takes of each view he ticks (pick one each, with a sheet of her hands enlarged), then into her
+// lounge closet. An outfit she has gets more views, or a new take of one, by the last two steps.
+const stageUrl = (key, file, v) => `/media/lounge/${encodeURIComponent(key)}/${file.split('/').map(encodeURIComponent).join('/')}${v ? `?v=${v}` : ''}`;
+const stageDo = (body, done) => attempt(async () => {
+  // A body given as a function is read at the click: what he typed or ticked since the card was drawn.
+  const r = await api('/api/stage', { choom: state.cid, ...(typeof body === 'function' ? body() : body) });
+  state.choom = r.choom;
+  if (done) done(r);
+  $$('#placesGrid [data-dirty]').forEach((e) => { delete e.dataset.dirty; });
+  render();
+  if (r.job) pollJobs();
+});
+const stageBusy = (key) => state.jobs.some((j) => j.kind === 'stage' && j.args.key === key && LIVE.includes(j.status));
+state.stageTicks = {};   // views ticked per outfit, kept through a redraw
+state.stageNew = { name: '', wearing: '', wish: '' };
+function stageFromWish(w) {
+  const titled = w.what.match(/^([^:—]{3,60})[:—]\s*([\s\S]+)$/);
+  const first = w.what.split(/[.—:]/)[0].replace(/\bfor the lounge\b/i, '').trim();
+  state.stageNew = { name: (titled ? titled[1] : first).replace(/^(a|an|the)\s+/i, '').slice(0, 40).trim(), wearing: w.what, wish: w.what };
+  render();
+  setTimeout(() => { const f = $('#stageNew'); if (f) { f.open = true; f.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }, 50);
+}
+function stageForm() {
+  const n = state.stageNew;
+  const name = el('input', { value: n.name, placeholder: 'forest green gown', oninput: () => { n.name = name.value; } });
+  const wearing = el('textarea', { rows: 4, value: n.wearing, placeholder: 'a deep forest-green velvet gown, floor length, with long fitted sleeves and a high neck', oninput: () => { n.wearing = wearing.value; } });
+  return el('details', { id: 'stageNew', className: 'stage-new', open: !!(n.name || n.wearing) },
+    el('summary', {}, '+ New stage outfit'),
+    el('p', { className: 'hint' }, 'Step 1 of 3. Klein changes only her clothes on the velvet gown\'s lounge picture, so every stage outfit has the same lounge, light and framing. ',
+      'Say the clothes plainly, as things to see (colour, cloth, length, sleeves, neckline); leave out what can\'t be seen ("the green of old library leather"). You get three drafts to pick from.'),
+    el('label', { tip: 'What she\'ll call it; she names it in a song wish ("sing … in my forest green gown"). Its letters become its folder name' }, 'Name', name),
+    el('label', { tip: 'Klein reads this after "she now wears". Starts with a or an' }, 'She wears', wearing),
+    el('div', { className: 'row' },
+      el('button', { type: 'button', onclick: stageDo(() => ({ action: 'new', name: n.name, wearing: n.wearing, wish: n.wish }), () => { state.stageNew = { name: '', wearing: '', wish: '' }; toast('Klein is making three drafts of her in the new clothes; they show up here (after any render ahead of it)'); }),
+        tip: 'Three drafts of her in these clothes, about a minute once the GPU is free' }, 'Make pictures')));
+}
+// The views to tick for an outfit, and the takes waiting for his pick.
+function stageViewsPicker(key, m, sg, have) {
+  const ticks = state.stageTicks[key] || (state.stageTicks[key] = new Set());
+  const all = Object.entries(sg.views || {}).filter(([v]) => v !== 'standing');
+  const boxes = all.map(([v, info]) => {
+    const box = el('input', { type: 'checkbox', checked: ticks.has(v), onchange: () => { if (box.checked) ticks.add(v); else ticks.delete(v); } });
+    return el('label', { className: 'stage-tick', tip: `${info.about}${info.new ? '\nNew on Dec 12: not sung in yet. Try it in a short test song before a whole night uses it' : ''}${have.includes(v) ? '\nShe has this view: ticking it makes new takes of it' : ''}` },
+      box, ` ${v}${have.includes(v) ? ' ✓' : ''}${info.new ? ' (new)' : ''}`);
+  });
+  const busy = stageBusy(key);
+  return el('div', { className: 'stage-ticks' }, ...boxes,
+    el('button', { type: 'button', className: 'ghost', disabled: busy, onclick: stageDo(() => ({ action: 'views', key, views: [...ticks] }), () => { ticks.clear(); toast('Klein is making two takes of each view ticked; they show up here'); }),
+      tip: 'Two takes of each view ticked, about a minute a view. ✓ = she has it (new takes of it); (new) = a view added Dec 12' }, busy ? 'Klein is on it…' : 'Make takes'));
+}
+function stageTakeRows(key, m, sg) {
+  const takes = Object.entries(m.takes || {}).filter(([, files]) => files.length);
+  if (!takes.length) return [];
+  return [
+    ...takes.map(([view, files]) => el('div', { className: 'stage-takes' },
+      el('div', { className: 'stage-name' }, el('b', {}, view), ` · ${sg.views?.[view]?.about || ''}`,
+        (m.picks || {})[view] && files.includes(m.picks[view]) ? null : el('span', { className: 'muted' }, m.picks?.[view] ? ' · keeps the one she has unless you pick' : ' · none picked: left out'),
+        ' ', el('button', { type: 'button', className: 'ghost small', disabled: stageBusy(key), onclick: stageDo({ action: 'views', key, views: [view], count: 3 }, () => toast(`Klein is making three more takes of ${view}`)),
+          tip: `Three more takes of this view only (${view}); the ones here stay` }, 'More takes of this view')),
+      stageFixRow(key, view, files),
+      el('div', { className: 'stage-views' }, ...files.map((f) => {
+        const on = m.picks?.[view] === f;
+        return el('figure', { className: `stage-view${on ? ' picked' : ''}` },
+          el('img', { src: stageUrl(key, f), alt: `${view} take`, loading: 'lazy', onclick: () => window.open(stageUrl(key, f)), title: 'Click to see it full size: look at her arms and hands' }),
+          el('button', { type: 'button', className: 'ghost small', onclick: stageDo({ action: 'pick', key, view, file: on ? '' : f }), tip: on ? 'Picked. Click to un-pick' : 'Use this take for the view' }, on ? '✓ picked' : 'Use this one'),
+          el('button', { type: 'button', className: 'ghost small', onclick: () => { state.stageFix = { key, view, file: f, which: state.stageFix?.which || 'the hand that holds the microphone' }; render(); },
+            tip: 'You like this take but one hand is wrong (an extra finger, a thumb on the wrong side): Klein redraws that hand only and leaves the rest' }, 'Fix this take'));
+      })))),
+    m.hands ? el('p', {}, el('a', { href: stageUrl(key, 'hands_takes.png', m.hands), target: '_blank', rel: 'noopener' }, 'Every hand in these pictures, enlarged'),
+      el('span', { className: 'muted' }, ' · count the fingers before you pick (a six-finger hand sang a minute of Soft As The Night). A hand the finder missed isn\'t on the sheet: look at the picture itself.')) : null,
+  ];
+}
+// A take he likes but for one hand: say which hand, and Klein redraws it only (three takes, added to the view's row).
+function stageFixRow(key, view, files) {
+  const fx = state.stageFix;
+  if (!fx || fx.key !== key || fx.view !== view || !files.includes(fx.file)) return null;
+  const which = el('input', { value: fx.which, oninput: () => { fx.which = which.value; } });
+  return el('div', { className: 'stage-fix' },
+    el('span', {}, `Fix take ${files.indexOf(fx.file) + 1} of ${view}. Which hand, or what to change? `),
+    which,
+    el('button', { type: 'button', disabled: stageBusy(key), onclick: stageDo(() => ({ action: 'fixhand', key, view, file: fx.file, which: fx.which }), () => { state.stageFix = null; toast('Klein is redrawing that hand: three takes, added to this row'); }),
+      tip: 'A hand: say it so only one hand fits ("the hand that holds the microphone", "the hand resting on the bar"); Klein redraws it with a thumb and four fingers.\nAnything else: write the change as a sentence that does not start with "the hand" ("Remove the hand and arm resting in her lap: her lap is empty. She has two arms only: one holds the microphone, one rests on the bar"). The rest of the picture is kept. Three takes, about a minute' }, 'Make 3 fixed takes'),
+    el('button', { type: 'button', className: 'ghost', onclick: () => { state.stageFix = null; render(); } }, 'Cancel'));
+}
+// An outfit in her closet: more views for it, or a new take of one.
+function stageTakes(key, sg, o) {
+  const m = (sg.making || {})[key];
+  const have = o.views.map((v) => v.view);
+  const picked = m ? Object.entries(m.picks || {}).filter(([, f]) => f.includes('/')).length : 0;
+  return el('details', { className: 'stage-more', open: !!m },
+    el('summary', {}, m ? 'More views: takes waiting for your pick' : 'More views, or a new take of one'),
+    stageViewsPicker(key, m || {}, sg, have),
+    ...(m ? stageTakeRows(key, m, sg) : []),
+    m && m.status === 'failed' ? el('div', { className: 'problem' }, m.error || 'Klein failed; see the work list') : null,
+    m ? el('div', { className: 'row' },
+      el('button', { type: 'button', disabled: !picked || stageBusy(key), onclick: stageDo({ action: 'finish', key }, () => toast(`${o.name}: ${picked} view${picked === 1 ? '' : 's'} added to her lounge closet`)),
+        tip: 'Your picks become this outfit\'s views (one she had is kept in its old/ folder). The night\'s song can use them from then on' }, picked ? `Add ${picked} to her closet` : 'Pick a take first'),
+      el('button', { type: 'button', className: 'ghost', onclick: stageDo({ action: 'discard', key }), tip: 'Drop these takes; the outfit stays as it is' }, 'Drop these takes')) : null);
+}
+// A new outfit on its way: drafts of her in the clothes, then its views.
+function stageMaking(key, m, sg) {
+  const busy = stageBusy(key) || m.status === 'making';
+  const standing = (m.picks || {}).standing;
+  const again = el('textarea', { rows: 3, value: m.wearing });
+  const others = Object.entries(m.picks || {}).filter(([v]) => v !== 'standing').length;
+  return el('div', { className: 'stage-outfit stage-making' },
+    el('div', { className: 'stage-name' }, el('b', {}, `New: ${m.name}`), ` · ${m.wearing}`),
+    busy ? el('p', {}, 'Klein is making the pictures… (the work list shows where it is; a paused work list holds it)') : null,
+    m.status === 'failed' ? el('div', { className: 'problem' }, m.error || 'Klein failed; see the work list') : null,
+    (m.swap || []).length ? el('div', { className: 'lane-label' }, standing ? 'Step 1: her in the clothes (picked)' : 'Step 1: pick the one that is most her, with two arms and her left hand on the stand') : null,
+    (m.swap || []).length ? el('div', { className: 'stage-views' }, ...m.swap.map((f) => {
+      const on = m.picked_swap === f;
+      return el('figure', { className: `stage-view${on ? ' picked' : ''}` },
+        el('img', { src: stageUrl(key, f), alt: 'draft', loading: 'lazy', onclick: () => window.open(stageUrl(key, f)), title: 'Click to see it full size' }),
+        el('button', { type: 'button', className: 'ghost small', disabled: busy, onclick: stageDo({ action: 'pickswap', key, file: f }, () => toast('That\'s her standing view. Now tick the other views to make')),
+          tip: on ? 'Picked: her standing view, and the picture her other views are made from' : 'Use this one (views already made from another draft are dropped)' }, on ? '✓ picked' : 'Use this one'));
+    })) : null,
+    !busy ? el('details', { className: 'stage-again' }, el('summary', {}, 'None is right: change the wording and make three more'),
+      el('label', {}, 'She wears', again),
+      el('button', { type: 'button', className: 'ghost', onclick: () => stageDo({ action: 'again', key, wearing: again.value })() }, 'Make three more')) : null,
+    standing ? el('div', { className: 'lane-label' }, 'Step 2: her views. Tick some, make takes, pick one of each (a song uses a different view for each minute or so)') : null,
+    standing ? stageViewsPicker(key, m, sg, []) : null,
+    ...(standing ? stageTakeRows(key, m, sg) : []),
+    el('div', { className: 'row' },
+      el('button', { type: 'button', disabled: !standing || busy, onclick: stageDo({ action: 'finish', key }, () => toast(`${m.name} is in her lounge closet with ${others + 1} view${others ? 's' : ''}. She can name it in a song wish, and the night's song can use it`)),
+        tip: 'Step 3: into her lounge closet with the views picked. More views can be added later' }, standing ? `Step 3: add to her lounge closet (${others + 1} view${others ? 's' : ''})` : 'Add to her lounge closet'),
+      el('button', { type: 'button', className: 'ghost', onclick: stageDo({ action: 'discard', key }), tip: 'Give this outfit up (its pictures are set aside in songs/pictures/discarded)' }, 'Discard')));
 }
 
 // How much of her quiet time the glass shows her in this full body, and how long she stays (Donny, Nov 9:
@@ -885,8 +1024,8 @@ function renderWishes() {
     ...(c.wishes || []).map((w) => el('div', { className: 'wish' },
       el('span', {}, el('b', {}, `“${w.what}”`), ` ${w.render ? 'her render list: she has this move, not in these clothes yet' : WISH_KINDS[w.kind] || 'a move'} · asked ${w.times > 1 ? `${w.times} times, last ` : ''}${day(w.last)}`),
       w.kind === 'song' || w.kind === 'stage'
-        ? el('span', { className: 'muted', tip: w.kind === 'song' ? `The night's song renders her song wishes by themselves, one a night, her latest wish first${w.outfit ? `, in her ${w.outfit}` : ''} (about seven hours, studio/songs.py). You watch it in the morning under Songs before it goes on the glass` : 'Stage clothes are made outside the Studio: drafts of her in the lounge in them (you pick one), then her five views (tools/songs/variations.py --swap, then --poses). Ask Claude. To wear them on the glass too, start a New outfit as well' },
-          w.kind === 'song' ? `the night's song${w.outfit ? `, in ${w.outfit}` : ''}` : 'lounge drafts')
+        ? el('span', { className: 'muted', tip: w.kind === 'song' ? `The night's song renders her song wishes by themselves, one a night, her latest wish first${w.outfit ? `, in her ${w.outfit}` : ''} (about seven hours, studio/songs.py). You watch it in the morning under Songs before it goes on the glass` : 'Stage clothes are made on the Places tab, on the lounge card: “Make it” beside this wish there, or + New stage outfit. To wear them on the glass too, start a New outfit as well' },
+          w.kind === 'song' ? `the night's song${w.outfit ? `, in ${w.outfit}` : ''}` : 'Places tab: the lounge')
         : w.render
         ? el('button', { type: 'button', className: 'ghost', onclick: planGap(w), tip: 'Plan this move in these clothes, with the wording of the clip she has. It comes off this list by itself once it is built and on the glass' }, 'Plan it')
         : w.kind === 'wear'
@@ -1573,21 +1712,32 @@ function renderLooks() {
   const c = state.choom;
   renderOutfitForm();
   renderDrafts();
+  // What he typed in a card and hasn't saved stays through a redraw (another tab and back, a picture
+  // picked, a look made): the cards used to be rebuilt from the saved looks, and Save then saved the old
+  // text again (Dec 12: his Subject without Optic's heart "came back").
+  const unsaved = {};
+  $$('#looksGrid [data-dirty][data-field]').forEach((e) => { unsaved[`${e.dataset.look}/${e.dataset.field}`] = e.value; });
+  const field = (look, name, node) => {
+    if (!node) return node;
+    Object.assign(node.dataset, { look, field: name });
+    if (`${look}/${name}` in unsaved) { node.value = unsaved[`${look}/${name}`]; node.dataset.dirty = '1'; }
+    return node;
+  };
   $('#looksGrid').replaceChildren(...lookOrder(c.looks).map((look) => {
     const l = c.looks[look];
-    const subject = el('textarea', { rows: 5, value: l.subject || '' });
-    const keep = el('textarea', { rows: 2, value: l.keep || '' });
-    const ending = el('textarea', { rows: 2, value: l.ending || '' });
+    const subject = field(look, 'subject', el('textarea', { rows: 5, value: l.subject || '' }));
+    const keep = field(look, 'keep', el('textarea', { rows: 2, value: l.keep || '' }));
+    const ending = field(look, 'ending', el('textarea', { rows: 2, value: l.ending || '' }));
     // An outfit's closet words: what she can ask for it by (glass_wear). Sent only when changed, so
     // words read from her clothes keep following them.
     const words = look.includes('@') ? (c.closet?.[look] || []).join(', ') : null;
-    const closet = words === null ? null : el('input', { value: words });
+    const closet = field(look, 'closet', words === null ? null : el('input', { value: words }));
     // What she wears in an outfit: the Subject's clothes follow it when it changes (server side), and an
     // outfit's full body made later starts from it. Sent only when changed.
-    const wears = look.includes('@') ? el('input', { value: l.wearing || '', placeholder: 'read from the Subject until set' }) : null;
+    const wears = field(look, 'wears', look.includes('@') ? el('input', { value: l.wearing || '', placeholder: 'read from the Subject until set' }) : null);
     // What Klein keeps of her when a new look starts from this one (only waist-up looks are starting
     // points). Sent only when changed.
-    const kleinKeep = waistUp(look) ? el('textarea', { rows: 2, value: l.kleinKeep || '', placeholder: 'her face, expression, hair and pose' }) : null;
+    const kleinKeep = field(look, 'kleinKeep', waistUp(look) ? el('textarea', { rows: 2, value: l.kleinKeep || '', placeholder: 'her face, expression, hair and pose' }) : null);
     const save = el('button', {
       className: 'ghost', type: 'button', onclick: attempt(async () => {
         const wearsChanged = wears && wears.value.trim() !== (l.wearing || '');
@@ -1600,8 +1750,8 @@ function renderLooks() {
         const inQueue = Object.values(state.choom.clips).filter((k) => k.status === 'queued' && (k.from === look || k.to === look)).length;
         toast(`${look} saved; clips planned from now on use it` + (inQueue
           ? `. ${inQueue} of its clips are already queued to render and keep their old prompt (cancel that render and render again to use the new one)` : ''));
+        markClean(save.closest('.look-card'));
         if (wearsChanged) renderLooks(); // the Subject now names the new clothes
-        else markClean(save.closest('.look-card'));
       }),
       tip: 'Save the look; clips planned from now on use it (rendered clips keep their prompts)',
     }, 'Save');
@@ -1709,6 +1859,21 @@ const waistUp = (l) => ['main', 'relaxed'].includes(l.split('@')[0]);
 // One of her places (the patio, the campfire), or clothes she wears only there (patio@coolstargaze).
 const isPlaceLook = (l) => !['main', 'relaxed', 'full', 'asleep', 'gone', 'circle', 'circleside'].includes(l.split('@')[0]);
 let promptEdited = false;
+// The clothes of a look without what she has on that isn't clothes (pictures.clothes_of): its "She wears",
+// else read from its Subject.
+const ACCESSORY = /\b(headphones|headset|earbuds|earphones|glasses|spectacles|sunglasses|goggles|visor|earrings?|necklace|pendant|locket|choker|bracelets?|bangles?|wristwatch|rings?|piercings?|tattoos?|implants?|hair ?clips?|hairpins?|barrettes?|headband|tiara|circlet|ribbon)\b/i;
+const ITEM_END = /\s+(?:in front of|in|on|with|at|against|to|close to|over|under|up|around|from|by|resting|tucked)\s/;
+function clothesOf(look) {
+  if ((look?.wearing || '').trim()) return look.wearing.trim().replace(/\.$/, '');
+  const m = (look?.subject || '').match(/wearing (.+?)(, (?:glows|glowing|softly|against|her|in |standing|holding))/);
+  const clothes = (m ? m[1] : '').split(/,\s*(?:and\s+)?|\s+and\s+/).map((i) => i.trim()).filter((i) => i && !ACCESSORY.test(`${i} `.split(ITEM_END)[0]));
+  return clothes.length ? clothes.slice(0, -1).join(', ') + (clothes.length > 1 ? ' and ' : '') + clothes[clothes.length - 1] : '';
+}
+// A new picture for a look, started from another waist-up look: this look's clothes in that look's pose.
+const otherPose = () => {
+  const t = $('#outfitTarget').value, b = $('#outfitBase').value;
+  return $('#outfitKind').value === 'redo' && !!t && !!b && t !== b && waistUp(t) && waistUp(b) && !!clothesOf(state.choom.looks[t]);
+};
 const outfitKind = () => $('#outfitKind').value;
 // The same instructions as studio/pictures.py, shown so they can be edited before Klein runs.
 function kleinPrompt() {
@@ -1728,7 +1893,12 @@ function kleinPrompt() {
     return 'Show her from head to toe, standing relaxed and facing the viewer, her whole figure in frame with a little black space above her head and below her feet. '
       + `Keep ${withClothes(base.kleinKeep ? fullKeep(keep) : '')} exactly as in the picture, with the same light on the same pure black background.${wearing ? ` She wears ${wearing}.` : ''}`;
   }
-  if (outfitKind() === 'redo') return TRUE_COLOR;
+  if (outfitKind() === 'redo') {
+    // From another waist-up look's picture: that picture with her clothes changed into this look's, so she
+    // stands as she does there (pictures.redo_prompt). From its own picture: the colour put right.
+    const clothes = otherPose() ? clothesOf(state.choom.looks[$('#outfitTarget').value]) : '';
+    return clothes ? `Change her clothes: she now wears ${clothes}. Keep everything else exactly the same: ${keep}, the lighting, the framing, and the pure black background.` : TRUE_COLOR;
+  }
   if (outfitKind() === 'place') {  // pictures.place_prompt: from her full body, keeping what her main look keeps
     const own = (base.kleinKeep || state.choom.looks.main?.kleinKeep || '').replace(/[,. ]+$/, '');
     const idea = chosenIdea(), frame = (idea?.frame || 'her whole figure in frame').replace(/[. ]+$/, '');
@@ -1830,7 +2000,12 @@ function updateOutfitForm() {
   const id = outfitLookId();
   if (kind === 'redo') {
     const n = Object.values(state.choom.clips).filter((c) => (c.from === id || c.to === id) && c.status !== 'dropped').length;
-    $('#outfitLook').textContent = `${id} gets the new picture; its ${n} clip${n === 1 ? '' : 's'} will be planned again from it (old takes kept)`;
+    const b = $('#outfitBase').value;
+    $('#outfitLook').textContent = otherPose()
+      ? `${id} gets a new picture made from ${b}: she stands as in ${b} (its arms, what it holds or doesn't), in ${id}'s clothes (${clothesOf(state.choom.looks[id])}). Its Subject becomes ${b}'s with those clothes, and its ${n} clip${n === 1 ? '' : 's'} will be planned again from it (old takes kept)`
+      : b && b !== id
+        ? `${id} gets the new picture, made from ${b}'s picture: say in the prompt what should change (as it stands it asks only for truer colour, so you would get ${b} back). Its ${n} clip${n === 1 ? '' : 's'} will be planned again from it (old takes kept)`
+        : `${id} gets the new picture; its ${n} clip${n === 1 ? '' : 's'} will be planned again from it (old takes kept)`;
   } else {
     $('#outfitLook').textContent = state.choom.looks[id]?.picture ? `she already has ${id}${kind === 'outfit' ? ': give it a name' : ''}` : `becomes the look ${id}`;
   }
@@ -1948,6 +2123,8 @@ function renderDrafts() {
         className: 'ghost', type: 'button', onclick: attempt(async () => {
           const res = await api(`/api/choom/${state.cid}/adopt`, { look, picture: f });
           state.choom = res.choom;
+          // Its Subject may be new (her clothes in another look's pose): an unsaved edit of the old one goes.
+          $$('#looksGrid [data-dirty]').filter((e) => e.dataset.look === look).forEach((e) => { delete e.dataset.dirty; });
           toast(res.replanned ? `${look} has its new picture: ${res.replanned.length} clips planned again; render them from Plan & render`
             : `${look} is a look now: plan its clips in Plan & render`);
           renderLooks();
@@ -2028,7 +2205,7 @@ $('#ncCreate').addEventListener('click', attempt(async () => {
 const STATE_WORDS = { waiting: 'waiting', running: 'running', done: 'done', failed: 'failed', cancelled: 'cancelled',
   paused: 'paused', cancelling: 'stopping…' };
 const LIVE = ['waiting', 'running', 'paused', 'cancelling'];
-const GPU = ['render', 'build', 'picture', 'still', 'song'];
+const GPU = ['render', 'build', 'picture', 'still', 'song', 'stage'];
 const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 // A render's or build's time left (progress.left, seconds at its pace so far), in words.
 function leftWords(s) {
@@ -2102,6 +2279,7 @@ function renderJobs() {
       : j.kind === 'relaunch' ? (j.args.chooms?.length ? `after building ${j.args.chooms.map(nameOf).join(', ')}${j.args.now ? ', now' : ''}` : 'Restart the glass')
         : j.kind === 'selfie' ? `${j.args.label} (H3 Image; a render steps aside for it)`
           : j.kind === 'song' ? `“${j.args.title}”${j.args.approve ? ' onto the glass' : j.args.outfit ? ` in ${j.args.outfit}` : ''}${j.args.auto ? ' (the night\'s song, her wish)' : ''}${j.args.outside ? ' (started by hand, watched here)' : ''}${j.args.result ? ` · ${j.args.result}` : ''}`
+          : j.kind === 'stage' ? `${j.args.name || j.args.key}: ${j.args.step === 'swap' ? 'her in the new stage clothes' : j.args.step === 'hand' ? `a hand redrawn (${(j.args.views || []).join(', ')})` : `her views (${(j.args.views || []).join(', ')})`}`
           : j.args.choom || '';
     const when = j.status !== 'waiting' ? '' : j.next ? ', runs next' : j.after ? ' until the render has finished'
       : j.not_before > Date.now() / 1000 ? ` until ${clock(j.not_before)}` : '';
