@@ -1,5 +1,5 @@
 {
- "about": "Ready-made activities and places for New look > An activity or place (Donny, 2026-11-09: a semi-automated way to make clips like Eve working out in her spandex). Each fills in the form: the place's name, where she is and how ({does} in its clips), Klein's instruction (Show her <does>, <frame>. <setting> Keep <what her look keeps> exactly as in the picture; studio/pictures.place_prompt), and which full body it starts from (start: her usual full body, or one of her outfits' full bodies, the first whose name has one of the hint words). A scene has a setting around her that fades into black before the edges of the picture (a hard edge shows on the glass); without one she's on black with only what she uses. Its clips are offered in Plan & render for the place, next to the usual place pack: base (the loop she talks over), to (getting there from her full body), from (getting up again) and her quiet moments there. The wording follows what the clips have taught: no breathing words (they bring fog), nothing that pushes the camera in, every loop ends where it began, and what she holds is in the picture from start to end.",
+ "about": "Ready-made activities and places for New look > An activity or place (Donny, 2026-11-09: a semi-automated way to make clips like Eve working out in her spandex). Each fills in the form: the place's name, where she is and how ({does} in its clips), Klein's instruction (Show her <does>, <frame>. <setting> Keep <what her look keeps> exactly as in the picture; studio/pictures.place_prompt), and which full body it starts from (start: her usual full body, or one of her outfits' full bodies, the first whose name has one of the hint words). A scene has a setting around her that fades into black before the edges of the picture (a hard edge shows on the glass); without one she's on black with only what she uses. Its clips are offered in Plan & render for the place, next to the usual place pack: base (the loop she talks over), to (getting there from her full body), from (getting up again) and her quiet moments there. The wording follows what the clips have taught: no breathing words (they bring fog), nothing that pushes the camera in, every loop ends where it began, and what she holds is in the picture from start to end. The lounge (Dec 7, 2026) is a stage for her songs (Velvet Voice blues): framed from her knees up so her singing shows, no walk-on clips yet (a song starts and ends with a fade), and its loops are her moments between songs.",
  "presets": [
   {
    "id": "patio",
@@ -500,6 +500,48 @@
    ],
    "frame": "her whole seated figure and the stool in frame",
    "setting": "A warm lamp lights her softly from above and to one side and fades smoothly into pure black all around, so that only black touches the edges of the picture."
+  },
+  {
+   "id": "lounge",
+   "title": "Singing in a blues lounge",
+   "name": "lounge",
+   "start": "outfit",
+   "startHint": [
+    "gown",
+    "eveningdress",
+    "dress",
+    "evening"
+   ],
+   "scene": true,
+   "does": "standing on a small stage in a dim blues lounge at a vintage chrome stand microphone, one hand resting lightly on the stand, facing the viewer",
+   "clips": [
+    {
+     "key": "base",
+     "text": "She stays where she is, {does}, looking out at the room with a soft smile, blinking naturally, swaying very slightly, the haze drifting slowly through the spotlight behind her."
+    },
+    {
+     "key": "sway",
+     "seconds": 7,
+     "text": "She stays where she is, {does}, closes her eyes and sways slowly to the band playing behind her, then opens her eyes and settles."
+    },
+    {
+     "key": "smile",
+     "text": "She stays where she is, {does}, smiles warmly out at the room and gives a small nod, then settles."
+    },
+    {
+     "key": "adjust",
+     "hands": true,
+     "text": "She stays where she is, {does}, touches the microphone stand lightly with her fingertips and smiles, then rests her hand on it again."
+    },
+    {
+     "key": "bow",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, gives a small graceful bow with one hand over her heart as if thanking the room, then straightens up with her hand back on the stand."
+    }
+   ],
+   "frame": "from her knees up, her face clear and softly lit",
+   "setting": "Behind her a dim, smoky blues lounge: warm amber spotlights cutting down through soft haze, a few glowing glass globe lamps, and candlelit tables far back in the shadows. A warm golden spotlight falls on her from above, and everything fades smoothly into pure black before the edges of the picture, so that only black touches the edges."
   }
  ]
 }
