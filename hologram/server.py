@@ -909,7 +909,7 @@ def glass_answer(request, shown=None):
         if listed and listed[0] not in songs and listed[1].get("fit"):
             # The clothes from her lounge closet, if she named them: the night's song job puts her in them
             # (Glass Studio, jobs.py nightly_song).
-            outfit = closet.lounge_outfit(studio_workspace(), cid, what)
+            outfit = closet.lounge_outfit(studio_workspace(), cid, what, listed[1]["title"])
             # A song asked for in clothes she doesn't have yet (Dec 12: "a fine-gauge knit in warm oatmeal-camel ...
             # for singing Say It Slow" came in as a song wish only, so Donny had nothing to make the clothes from
             # and the night's song would have put her in other clothes): the clothes are a stage wish too, and the

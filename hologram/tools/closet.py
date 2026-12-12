@@ -315,13 +315,25 @@ PLAIN = {"black", "white", "dress", "with", "and", "the", "her", "gown", "long",
          "lounge", "stage", "closet", "clothes", "outfit", "song", "sing"}  # every song wish says "your lounge closet clothes"
 
 
-def lounge_outfit(workspace, cid, what):
+STAGE_COLORS = {**COLOR_OF, "oxblood": "red", "oatmeal": "brown", "midnight": "blue", "forest": "green"}
+
+
+def lounge_outfit(workspace, cid, what, title=""):
     """The stage outfit from her lounge closet named in what she asked ("sing Soft As The Night in the slip
-    dress"): its key, or None. By its folder name or the telling words of its name (not "black" or "dress")."""
+    dress"): its key, or None. By its folder name or the telling words of its name (not "black" or "dress").
+    A colour she names has to be one of the outfit's own (Dec 12: "a pale grey silk blouse ... and a charcoal
+    wool skirt" matched her oxblood silk blouse on "silk" and "blouse", so the song would have been sung in the
+    wrong clothes and the new ones never made). Colour words in the song's title don't count ("Blue Smoke")."""
     said = set(re.findall(r"[a-z]+", what.lower()))
+    in_title = set(re.findall(r"[a-z]+", title.lower()))
+    asked = {STAGE_COLORS[w] for w in said - in_title if w in STAGE_COLORS}
     best = (0, "")
     for key, o in lounge(workspace, cid).items():
         words = {w for w in re.findall(r"[a-z]+", f"{key} {o['name']}".lower()) if len(w) > 3 and w not in PLAIN}
+        has = {STAGE_COLORS[w] for w in re.findall(r"[a-z]+", f"{o['name']} {o.get('wearing', '')}".lower())
+               if w in STAGE_COLORS}
+        if not asked <= has:
+            continue
         score = len(words & said) + (2 if key in said else 0)
         best = max(best, (score, key))
     return best[1] if best[0] else None
