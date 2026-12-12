@@ -46,10 +46,20 @@ happening in the Choom app: listening, thinking, using tools, changing clothes, 
   talk to her), then gets up and comes back.
 - **Walking on and off.** On a screensaver turn the one leaving walks off (or vanishes) and the next
   walks on (or appears), for Chooms who have those clips.
-- **Songs (the lounge shows).** Genesis can sing a whole song on the glass, with its music: so far
-  "Just The Echo" (4:22).
-  - Ask her to sing it, or she picks it herself (glass_move "sing Just The Echo", or "sing me a song").
+- **Songs (the lounge shows).** Genesis can sing a whole song on the glass, with its music: four so
+  far ("Just The Echo", "Stay Like That", "Soft As The Night", "Keep Me In Your Song").
+  - Ask her to sing one, or she picks it herself (glass_move "sing Just The Echo", or "sing me a song").
     Her closet lists her songs under "your songs".
+  - A new song is rendered each night at 10:30 pm when the GPU is free (tools/songs/job.py, started by
+    Glass Studio): a song she wished for first, each minute or so from a different view of the lounge.
+    It waits for review in the Studio before it goes on the glass.
+  - Her stage clothes are a closet of their own (the lounge closet). A stage outfit is made in Glass
+    Studio's lounge card, from her wish or from a name and a description: takes of the outfit, then a
+    picture for each view (ten views, tools/songs/views.json). A song she asked to sing in clothes she
+    does not have yet waits until they are made.
+  - A short test of an outfit's pictures before a night uses them:
+    `job.py new <song id> --test 36 --outfit <outfit key> --views a,b,c`, then
+    `job.py run <song id> --test 36` (see tools/songs/README.md).
   - At her next quiet moment she vanishes, the lounge fades in, and she sings to the song's own sound,
     which plays from the glass page like her voice. Then it fades out and she appears again.
   - A song holds her turn on the glass until it ends.

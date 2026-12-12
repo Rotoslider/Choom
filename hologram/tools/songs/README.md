@@ -240,10 +240,19 @@ offers), `variations.py` (Klein's wording) and `lines.py` (her hands):
 | edge | sitting on the front edge of the stage | right holds the microphone, left flat on the stage (no gestures) |
 | closeup | the camera close: head and shoulders | none in the picture |
 
-Test pictures in the velvet gown: `songs/pictures/velvet_newviews/` (sheet in Videos > Glass shows). They are
-marked `"new": true` in `views.json`: **not sung in yet**, so `job.py` leaves them out unless `--views` names
-them. Try them in a short test (`new <id> --test 36 --outfit <outfit> --views lean,bar,bench,edge,closeup`),
-look at her hands and lips in each, then take `"new"` off the ones that hold.
+Test pictures in the velvet gown: `songs/pictures/velvet_newviews/` (sheet in Videos > Glass shows).
+
+**Switched on Dec 12, 2026.** Two 36-second test songs (velvet gown with all five, oatmeal knit with lean,
+edge and closeup) ended with no third-hand frames, and Donny said the velvet one looked good, so the
+`"new": true` marks came off `views.json` and `job.py` picks these views like the first five. A view marked
+`"new"` again is left out unless `--views` names it.
+
+**Test a new outfit before a night uses it.** The view test above says the pose and its hand lines hold; it
+says nothing about another outfit's own pictures (the six-finger stool hand was only in the oxblood set). So:
+`job.py new <song id> --test 36 --outfit <outfit key> --views <its views>`, then
+`job.py run <song id> --test 36`. About 75 to 95 minutes; the video lands in Videos > Glass shows as
+"<Choom> - <Title> (test).mp4" and the real song's job is not touched. Each view gets only 6 to 8 seconds, so
+it does not show drift over a 70-second piece.
 
 `job.py` now gives each piece the view she has sung in least across **all** her stage clothes (it counted per
 outfit, so a new outfit would start again with the same five).
