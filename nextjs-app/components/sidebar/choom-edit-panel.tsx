@@ -1250,9 +1250,15 @@ export function ChoomEditPanel({ choom, open, onOpenChange, onSave, onDelete }: 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] p-0">
-        <DialogHeader className="p-6 pb-0">
-          <DialogTitle className="flex items-center justify-between">
+      {/* On a phone the panel was taller than the screen and Save sat below its edge (Donny, Dec 13 2026: "I was
+          able to see the save button but just a little bit"). Its contents were wider than the phone: a grid
+          column grows to its widest child (the row of five tabs), and the scroll area lays its content out as a
+          table, which also grows. So the one column is held to the panel width (minmax(0,1fr)), the scroll
+          content is a plain block, the tab row scrolls sideways and the footer wraps. The scroll area was also
+          a fixed 55vh; it now takes what the visible screen (dvh) leaves after the header, tabs and footer. */}
+      <DialogContent className="max-w-2xl max-h-[96dvh] p-0 max-sm:gap-2 grid-cols-[minmax(0,1fr)] overflow-hidden">
+        <DialogHeader className="p-6 pb-0 max-sm:p-4 max-sm:pb-0">
+          <DialogTitle className="flex items-center justify-between max-sm:pr-6">
             <span>Edit Choom: {choom.name}</span>
             <Button
               variant="ghost"
@@ -1270,8 +1276,8 @@ export function ChoomEditPanel({ choom, open, onOpenChange, onSave, onDelete }: 
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="basic" className="w-full">
-          <TabsList className="w-full justify-start px-6 bg-transparent border-b rounded-none">
+        <Tabs defaultValue="basic" className="w-full min-w-0">
+          <TabsList className="w-full justify-start px-6 max-sm:px-2 bg-transparent border-b rounded-none overflow-x-auto overflow-y-hidden">
             <TabsTrigger value="basic">Basic</TabsTrigger>
             <TabsTrigger value="prompt">Prompt</TabsTrigger>
             <TabsTrigger value="permissions">Permissions</TabsTrigger>
@@ -1279,8 +1285,8 @@ export function ChoomEditPanel({ choom, open, onOpenChange, onSave, onDelete }: 
             <TabsTrigger value="image">Images</TabsTrigger>
           </TabsList>
 
-          <ScrollArea className="h-[55vh]">
-            <div className="p-6">
+          <ScrollArea className="h-[min(55vh,calc(100dvh-19rem))] [&>[data-radix-scroll-area-viewport]>div]:!block">
+            <div className="p-6 max-sm:p-4">
               {/* Basic Info Tab */}
               <TabsContent value="basic" className="mt-0 space-y-4">
                 <div className="space-y-2">
@@ -1963,7 +1969,7 @@ export function ChoomEditPanel({ choom, open, onOpenChange, onSave, onDelete }: 
         </Tabs>
 
         {/* Footer */}
-        <div className="flex items-center justify-between p-4 border-t">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4 max-sm:p-3 border-t">
           <div>
             {onDelete && !showDeleteConfirm && (
               <Button

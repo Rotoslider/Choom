@@ -116,7 +116,8 @@ export function ChoomList({
                           onEdit(choom);
                         }}
                         className={cn(
-                          'h-7 w-7 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity',
+                          // A phone has no hover: there the button always shows.
+                          'h-7 w-7 flex-shrink-0 opacity-0 max-sm:opacity-100 group-hover:opacity-100 transition-opacity',
                           'hover:bg-primary/10 hover:text-primary',
                           selectedId === choom.id && 'opacity-100'
                         )}
