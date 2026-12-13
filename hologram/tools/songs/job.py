@@ -459,8 +459,11 @@ def render(job, tag, items, seed, drive=None, params=None):
 
 
 def check(path, frames):
-    """Specks on the background (bright dots: 6,000-12,000 px a frame when real, her arms stay under 1,600 with
-    the middle masked), near-black frames, and the right length."""
+    """Specks on the background (bright dots: 6,000-12,000 px a frame when real), near-black frames, and the right
+    length. The count is judged against the take's own first frame, which is its start picture: a ribbed knit on
+    arms held wide and the piano's edge count as "specks" too (Say It Slow, Dec 13: the lean view in the oatmeal
+    knit starts at 2,966 and read 4,500-4,750 in three clean takes, so piece 1 was rendered three times, 2 h 10 m
+    for nothing)."""
     cap = cv2.VideoCapture(str(path))
     s, dark, n = [], 0, 0
     while True:
@@ -474,7 +477,9 @@ def check(path, frames):
         dark += g.mean() < 12
         n += 1
     worst = max(s) if s else 0
-    return {"frames": n, "speck_max": worst, "dark": int(dark), "ok": bool(n == frames and worst <= 3000 and dark < 5)}
+    limit = max(3000, s[0] + 3000) if s else 3000
+    return {"frames": n, "speck_max": worst, "speck_limit": limit, "dark": int(dark),
+            "ok": bool(n == frames and worst <= limit and dark < 5)}
 
 
 def stage_render(job):
@@ -563,7 +568,11 @@ def stage_hands(job):
         nwin = len(lines[k])
         clasped = job.s["views"][k]["pose"] in CLASPED
         spans = []
-        for a, b in runs_of(hands3(job, src, clasped=clasped), gap=50):
+        # Two lone reads within three seconds are a third hand, not two misreads: with two hands on the microphone
+        # the counter takes the pair for one hand, so an arm that grew at her side reads as "two hands" and only
+        # now and then as three (Say It Slow, Dec 13: 4:25.5-4:27, read at frames 1232 and 1290 only, 58 apart;
+        # with the gap at 50 no patch was made and Donny found it).
+        for a, b in runs_of(hands3(job, src, clasped=clasped), gap=75):
             # From two seconds before to three after, in whole windows, kept inside this piece; the patch starts from
             # the piece's own frame there, so it cuts in where she already is.
             wa = max(1, (max(0, a - 50) - 13) // 80 + 1)
@@ -630,7 +639,8 @@ def stage_join(job):
             job.log(f"patch {n} still has its fault after the re-rolls; left out, the piece plays as rendered")
     total = int(round(job.s["stages"]["audio"]["seconds"] * FPS))
     plan = joins.build(pieces, patches, total, job.p("mix.wav"), job.p("song.mp4"), log=job.log,
-                       words=json.loads(job.p("words.json").read_text()))
+                       words=json.loads(job.p("words.json").read_text()),
+                       fixed={n: p["join"] for n, p in job.s.get("patches", {}).items() if p.get("join")})
     job.done("join", plan=plan)
 
 

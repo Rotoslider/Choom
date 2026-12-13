@@ -96,6 +96,14 @@ with `job.py run <id>`, which renders only what's missing, then joins and checks
     .venv-songs/bin/python tools/songs/job.py patch <id> 171.1-171.4    # a fresh take of that stretch (song seconds): a jerk, a strange face
     .venv-songs/bin/python tools/songs/job.py redo <id> P2              # a whole piece again, after its start picture was put right (~1 h)
 
+A patch's joins can be set by hand after a look at them: in the song's job.json, under the patch, add
+`"join": {"in": [start frame, frames, how], "out": [...]}` (song frames at 25 a second; how is `flow` or
+`lined`, with `-eased` for a slow start and end), take `join` and `finish` out of `stages`, and run the job
+again (8 minutes, no rendering). Say It Slow, Dec 13: the automatic way in (2.6 s into the patch, her head
+34 px apart in the two takes) lurched and smeared the microphone. A way in over the patch's first 16 frames
+(`[k0 + 1, 16, "flow-eased"]`) was clean, because the patch starts from the piece's own frame and the two
+takes are still almost the same there. The rule "at least 10 frames in" did not hold for this one.
+
 **Look at the hands of every new start picture, enlarged, before a song uses it:**
 `tools/songs/handcrops.py` writes a sheet of close-ups per stage outfit. "Soft As The Night" (Dec 11) sang
 a minute on the stool with six fingers on one hand; the picture had them and nobody saw it at sheet size.
@@ -117,7 +125,9 @@ left out instead of joined in.
    up to 8 s onto the longest pause in the singing. Each piece gets a view (below), and `lines.py` writes
    one line per window by the rules from "Just The Echo", worded for that view's hands.
 4. **render:** every window its own seed (`run_wgp.py`), a warm-up job first, each piece's voice 0.2 s past
-   its video. A piece with specks or black frames is rendered again with a new seed (twice at most).
+   its video. A piece with specks or black frames is rendered again with a new seed (twice at most). Specks are
+   counted against the take's own first frame (its start picture): the ribbed oatmeal knit on arms held wide
+   counts as specks too, and on Dec 13 that had piece 1 of Say It Slow rendered three times for nothing.
 5. **hands:** the hand counter on every piece. A third hand gets a patch from the piece's own frame, from
    two seconds before to three after, re-rolled once if needed.
 6. **join:** the candle flicker on each piece (found from its own picture), then `joins.py`. Between two

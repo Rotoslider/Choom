@@ -98,11 +98,14 @@ def pause_in(words, lo, hi):
     return int(round(mid * FPS)), best
 
 
-def build(pieces, patches, total, audio, out_path, log=print, words=()):
+def build(pieces, patches, total, audio, out_path, log=print, words=(), fixed=None):
     """pieces {name: ((start, frames), video[, view])}, patches {name: ((first frame, frames), video, (bad from, bad to))},
     all in song frames; writes out_path (the song's frames 0..total-1, with `audio`, a 1-s fade in and out) and
     returns the plan [[dissolve start, from, to, how, frames], ...]. Pieces in different views (stool, standing...)
-    change view in a pause between sung words, dipping through dark (never both poses at once)."""
+    change view in a pause between sung words, dipping through dark (never both poses at once).
+    fixed {patch name: {"in": [start, frames, how], "out": [...]}} sets a patch's joins by hand, after a look at
+    them: how is "flow" or "lined", with "-eased" for a dissolve that starts and ends slowly."""
+    fixed, by_hand = fixed or {}, {}
     view = {n: (p[2] if len(p) > 2 else None) for n, p in pieces.items()}
     pieces = {n: p[:2] for n, p in pieces.items()}
     src = {n: (s, v) for n, ((s, f), v) in pieces.items()}
@@ -172,6 +175,12 @@ def build(pieces, patches, total, audio, out_path, log=print, words=()):
             continue
         s_in = place(piece, name, in_lo, in_hi, norm)
         s_out = place(name, piece, out_lo, out_hi, norm)
+        if "in" in fixed.get(name, {}):
+            s_in = fixed[name]["in"][0]
+            by_hand[(s_in, piece, name)] = fixed[name]["in"][1:]
+        if "out" in fixed.get(name, {}):
+            s_out = fixed[name]["out"][0]
+            by_hand[(s_out, name, piece)] = fixed[name]["out"][1:]
         joins_ += [[s_in, piece, name], [s_out, name, piece]]
     joins_.sort()
     # Face-lined where her head sits differently in the two takes.
@@ -196,6 +205,11 @@ def build(pieces, patches, total, audio, out_path, log=print, words=()):
         if [s, f, t] in views:
             plan.append([int(s), f, t, "view", NV])
             continue
+        if (s, f, t) in by_hand:
+            n, how = by_hand[(s, f, t)]
+            plan.append([int(s), f, t, how, int(n)])
+            log(f"join {f} -> {t} at {s / FPS:.2f}-{(s + n) / FPS:.2f} s, set by hand ({how})")
+            continue
         a, b = landmarks(frame(f, s + N // 2)), landmarks(frame(t, s + N // 2))
         apart = float(np.linalg.norm(a - b, axis=1).mean()) if a is not None and b is not None else 0.0
         plan.append([int(s), f, t, "lined" if apart > 10 else "flow", N])
@@ -218,7 +232,9 @@ def build(pieces, patches, total, audio, out_path, log=print, words=()):
                     # old view fades down like the lounge lights dimming, the new one comes up out of the dark.
                     x = frame(f, k) * (1 - w / 0.5) if w < 0.5 else frame(t, k) * ((w - 0.5) / 0.5)
                 else:
-                    x = blend(frame(f, k), frame(t, k), w, how == "lined")
+                    if how.endswith("-eased"):
+                        w = w * w * (3 - 2 * w)
+                    x = blend(frame(f, k), frame(t, k), w, how.startswith("lined"))
             elif k == s + n:
                 cur = t
         if x is None:
