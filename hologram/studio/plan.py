@@ -399,7 +399,13 @@ def add(proj, look_id, items):
             results.append((None, f"{item['key']}: ticked twice, planned once"))
             continue
         seen.add(part)
-        name = unique_name(proj, f"{proj.id}_{part}", item.get("numbered", "names" not in item))
+        name = f"{proj.id}_{part}"
+        # A clip she dropped is planned again under its own name, from the look as it is now: Plan & render
+        # offered it as one she doesn't have, then this refused it as one she has (Optic's base clip in
+        # her white tank top, Donny, 2026-12-12).
+        again = name in proj.clips and proj.clips[name]["status"] == "dropped"
+        if not again:
+            name = unique_name(proj, name, item.get("numbered", "names" not in item))
         if not name:
             results.append((None, f"{item['key']}: she already has {proj.id}_{part} (re-roll it instead)"))
             continue
@@ -408,16 +414,23 @@ def add(proj, look_id, items):
         if missing:
             results.append((None, f"{name}: needs a picture for the {' and '.join(missing)} look first"))
             continue
-        wanted.append((name, start, end, item))
-    for (name, start, end, item), seed in zip(wanted, next_seeds(len(wanted))):
+        wanted.append((name, start, end, item, again))
+    for (name, start, end, item, again), seed in zip(wanted, next_seeds(len(wanted))):
         seconds = int(item.get("seconds", 5))
         text = for_look(item["text"], proj.looks[look_id])
         refs = list(item.get("refs") or [])
         prompt = prompt_for(proj, start, end, text, seconds, item.get("ending"), refs)
-        proj.add_clip(name, prompt=prompt, action=text, seconds=seconds, ending=item.get("ending"),
+        fields = dict(prompt=prompt, action=text, seconds=seconds, ending=item.get("ending"),
                       frames=prompts.SECONDS[seconds][0], seed=seed,
                       start=proj.looks[start]["picture"], end=proj.looks[end]["picture"], queue=None,
                       **({"refs": refs} if refs else {}))
+        if again:  # its old takes stay in its history
+            proj.reroll(name, seed)
+            if not refs:
+                proj.clips[name].pop("refs", None)
+            proj.clips[name].update(fields)
+        else:
+            proj.add_clip(name, **fields)
         warnings = prompts.lint(prompt, loop=start == end, leaves="gone" in (start, end))
         if refs:
             warnings += prompts.lint_refs(text, len(refs))
@@ -584,3 +597,15 @@ def repicture(proj, look_id):
         c["start"], c["end"] = proj.looks[c["from"]]["picture"], proj.looks[c["to"]]["picture"]
         c["prompt"] = prompt_for(proj, c["from"], c["to"], c["action"], c["seconds"], c.get("ending"), c.get("refs", ()))
     return redo, [n for n in names if n not in redo]
+
+
+def current(proj, name):
+    """A re-rolled clip starts from its looks as they are now. A clip dropped before its look got a new
+    picture kept the old one (repicture leaves dropped clips alone), so its re-roll came back in the
+    old clothes."""
+    c = proj.clips[name]
+    pictures = tuple(proj.looks.get(look, {}).get("picture") for look in (c["from"], c["to"]))
+    if all(pictures) and pictures != (c.get("start"), c.get("end")):
+        c["start"], c["end"] = pictures
+        if c.get("action"):
+            c["prompt"] = prompt_for(proj, c["from"], c["to"], c["action"], c["seconds"], c.get("ending"), c.get("refs", ()))
