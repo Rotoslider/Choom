@@ -80,6 +80,11 @@ instead, and still tidies up after the build. The restart is a job in the glass 
 shows how it went. `launch.sh` kills a page that won't close (Nov 15 2026, the page hung and had to be
 killed by hand), and a server that won't let go of its port.
 
+**↻ Restart the Studio** starts the Studio program itself again. Restart the glass and reloading the page
+do not do that, so a code fix only loads after this button. It turns amber and says "new code waiting"
+when the code is newer than the running program. Renders, builds, pictures and songs carry on and are
+picked up again; the glass is not touched. The page reloads by itself when the Studio is back.
+
 ### Review
 
 ![Review: a new clip flagged by the checks, with what the flag means](docs/images/review.jpg)

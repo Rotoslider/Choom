@@ -6,7 +6,9 @@ import base64
 import calendar
 import json
 import mimetypes
+import os
 import re
+import sys
 import threading
 import time
 import traceback
@@ -405,6 +407,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "plannedByModel": planned_by_model(chooms)})
         if parts[:2] == ["api", "models"]:
             return self.send_json({**models.public(), "plannedByModel": planned_by_model()})
+        if parts == ["api", "studio"]:  # the Studio itself, for Restart the Studio's question
+            return self.send_json(studio_now())
         if parts[:2] == ["api", "glass"]:  # the glass now, for Restart the glass's question
             return self.send_json(glass_now())
         if parts[:2] == ["api", "choom"] and len(parts) == 3 and NAME.match(parts[2]):
@@ -503,6 +507,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"id": jobs.lend(data.get("label") or "a Choom's picture")["id"]})
             if parts[:2] == ["api", "selfie"] and len(parts) == 4 and parts[2].isdigit() and parts[3] == "done":
                 return self.send_json({"returned": jobs.give_back(int(parts[2]))})
+            if parts == ["api", "studio", "restart"]:
+                self.send_json({"restarting": True})
+                threading.Thread(target=restart_studio, daemon=True).start()
+                return
             if parts == ["api", "glass", "restart"]:
                 job, how = jobs.restart_glass()
                 return self.send_json({"job": job, "how": how})
@@ -1063,6 +1071,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"job": waiting, "already": True, "ahead": self.ahead(waiting)})
         job = jobs.add("build", {"choom": proj.id, "relaunch": data.get("relaunch", True)}, not_before=at, after=after)
         return self.send_json({"job": job, "ahead": self.ahead(job)})
+
+
+STARTED = time.time()
+
+
+def studio_now():
+    """When this Studio started and whether its code has changed since (a fix that only loads on a
+    restart), plus the work running now, for the question before Restart the Studio."""
+    here = Path(__file__).parent
+    newer = sorted(f.name for f in list(here.glob("*.py")) + list(here.parent.glob("tools/closet.py"))
+                   if f.stat().st_mtime > STARTED)
+    return {"started": STARTED, "newer": newer,
+            "running": [j["kind"] for j in list(jobs.jobs) if j["status"] == "running"]}
+
+
+def restart_studio():
+    """Restart the Studio (Donny, 2026-12-12: a fix hadn't loaded and no button of his restarted it; Restart
+    the glass doesn't). The same command again in this process's place, so launch.sh still finds one Studio;
+    renders, builds, pictures and songs run in sessions of their own and are picked up again (jobs.py)."""
+    time.sleep(0.5)  # the answer goes out first
+    os.execvp("python3", ["python3", *sys.argv])
 
 
 def serve():

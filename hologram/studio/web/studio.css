@@ -458,3 +458,6 @@ select.model-choice:hover { color: var(--fg); }
 .stage-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: 13px; }
 .stage-fix input { flex: 1 1 260px; max-width: 420px; }
 .stage-new label input, .stage-new label textarea, .stage-again label textarea { display: block; margin-top: 4px; }
+
+/* Restart the Studio, when its code is newer than the running program */
+button.ghost.due { border-color: #e0a040; color: #e0a040; }

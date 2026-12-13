@@ -2346,6 +2346,34 @@ $('#restartGlass').addEventListener('click', attempt(async () => {
   pollJobs();
   setTimeout(pollJobs, 4000);
 }));
+// Restart the Studio (Donny, Dec 12: a code fix only loads when the Studio program starts again, and
+// neither Restart the glass nor reloading the page does that). The button is marked when its code is newer.
+async function studioNow() {
+  const s = await api('/api/studio');
+  $('#restartStudio').classList.toggle('due', s.newer.length > 0);
+  $('#restartStudio').textContent = s.newer.length ? '↻ Restart the Studio (new code waiting)' : '↻ Restart the Studio';
+  return s;
+}
+$('#restartStudio').addEventListener('click', attempt(async () => {
+  const s = await studioNow();
+  const said = [`It has been running since ${new Date(s.started * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.`,
+    s.newer.length ? `Its code has changed since then (${s.newer.join(', ')}): the restart loads it.` : 'Its code hasn’t changed since then.',
+    s.running.length ? `Running now: ${s.running.join(', ')}. A render, build, picture or song carries on and is picked up again; a check starts over.` : 'Nothing is running now.'];
+  const ok = await ask({ title: 'Restart the Studio?', text: `${said.join(' ')} The page stops answering for a few seconds, then reloads by itself. The glass is not touched.`, ok: 'Restart it' });
+  if (!ok) return;
+  await api('/api/studio/restart', {});
+  toast('Restarting the Studio; the page reloads when it is back');
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      const now = await (await fetch('/api/studio')).json();
+      if (now.started > s.started) return location.reload();
+    } catch (e) { /* still down */ }
+  }
+  toast('The Studio hasn’t come back after 40 seconds; ask Claude to look');
+}));
+studioNow().catch(() => {});
+setInterval(() => studioNow().catch(() => {}), 60000);
 $('#jobsClose').addEventListener('click', () => { $('#jobsPanel').hidden = true; });
 
 // The work list's pause: what's on the GPU finishes its item (a render, the clip it's on), then
