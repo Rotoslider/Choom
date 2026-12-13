@@ -275,8 +275,24 @@ src, out = sys.argv[1], sys.argv[2]
 with wave.open(src) as w:
     a = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
 m = WhisperModel("large-v3", device="cuda", compute_type="float16")
-segs, _ = m.transcribe(a, language="en", beam_size=5, word_timestamps=True, vad_filter=True)
-words = [{"w": x.word.strip(), "start": round(x.start, 2), "end": round(x.end, 2), "p": round(x.probability, 2)} for s in segs for x in (s.words or [])]
+def heard(**kw):
+    segs, _ = m.transcribe(a, language="en", beam_size=5, word_timestamps=True, **kw)
+    return [{"w": x.word.strip(), "start": round(x.start, 2), "end": round(x.end, 2), "p": round(x.probability, 2)} for s in segs for x in (s.words or [])]
+# Two passes. With the speech detector on (the only pass until Dec 13), whole sung lines went unheard and the
+# first word of a line was timed onto the end of the line before: Say It Slow lost "Every word feels out of
+# place", "Your eyes shine like summer rain" and five more, and Donny found most subtitle lines missing their
+# first or last word. Without it the lines and their times are right, but a stretch can go missing (141-156 s
+# there). So: the pass without the detector, and what only the other pass heard (two words or more together,
+# a second or more from any word of the first) fills its holes.
+words = heard(vad_filter=False, condition_on_previous_text=False)
+fill = [x for x in heard(vad_filter=True) if all(x["end"] < w["start"] - 1.0 or x["start"] > w["end"] + 1.0 for w in words)]
+runs = []
+for x in fill:
+    if runs and x["start"] - runs[-1][-1]["end"] <= 1.5:
+        runs[-1].append(x)
+    else:
+        runs.append([x])
+words = sorted(words + [x for r in runs if len(r) >= 2 for x in r], key=lambda x: x["start"])
 json.dump(words, open(out, "w"))
 print(len(words), "words")
 '''

@@ -121,6 +121,10 @@ left out instead of joined in.
    apart from the backing singers by a second model (below, "Backing singers"); gated, it drives her lips. (`--voice her`
    converts the lead to her voice with Seed-VC instead; not good enough yet, below.)
 2. **words:** Whisper large-v3 word timings, from the original lead (clearer words, the same timing).
+   Two passes since Dec 13: one without Whisper's speech detector (right lines and times), and the old one
+   with it, which only fills stretches the first missed. The detector alone dropped whole sung lines and
+   put first words on the line before (Say It Slow: 47 subtitle lines, most missing a first or last word).
+   The subtitles still need a read before they go on YouTube: Whisper mishears sung words.
 3. **lines:** the song is split into pieces of about 70 s (90 s at most), overlapping 3.6 s, each seam slid
    up to 8 s onto the longest pause in the singing. Each piece gets a view (below), and `lines.py` writes
    one line per window by the rules from "Just The Echo", worded for that view's hands.
