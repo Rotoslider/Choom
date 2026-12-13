@@ -605,10 +605,8 @@ class Handler(BaseHTTPRequestHandler):
                 if model:
                     models.get(model)
                 for n, seed in zip(names, next_seeds(len(names))):
-                    stale = proj.clips[n]["status"] == "dropped"
                     proj.reroll(n, seed, model)
-                    if stale:  # dropped before its look got a new picture: from the look as it is now
-                        plan.current(proj, n)
+                    plan.current(proj, n)  # always from its look as it is now
             elif action == "model":  # planned clips switched to another model before they render
                 mid = models.get(data["model"])["id"]
                 bad = [n for n in names if proj.clips[n]["status"] != "planned"]

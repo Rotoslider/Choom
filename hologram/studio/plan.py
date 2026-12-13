@@ -596,16 +596,19 @@ def repicture(proj, look_id):
             proj.reroll(n, seed)
         c["start"], c["end"] = proj.looks[c["from"]]["picture"], proj.looks[c["to"]]["picture"]
         c["prompt"] = prompt_for(proj, c["from"], c["to"], c["action"], c["seconds"], c.get("ending"), c.get("refs", ()))
+    for n, c in proj.clips.items():  # a dropped clip isn't planned again, but a later re-roll must not use the old picture
+        if c["status"] == "dropped" and look_id in (c["from"], c["to"]):
+            current(proj, n)
     return redo, [n for n in names if n not in redo]
 
 
 def current(proj, name):
-    """A re-rolled clip starts from its looks as they are now. A clip dropped before its look got a new
-    picture kept the old one (repicture leaves dropped clips alone), so its re-roll came back in the
-    old clothes."""
+    """A clip's pictures and prompt from its looks as they are now, on every re-roll. A clip dropped
+    before its look got a new picture kept the old one, so its re-roll came back in the old clothes
+    (Optic's white tank top, 2026-12-12). A clip with no start picture (her first one, a song) is left alone."""
     c = proj.clips[name]
     pictures = tuple(proj.looks.get(look, {}).get("picture") for look in (c["from"], c["to"]))
-    if all(pictures) and pictures != (c.get("start"), c.get("end")):
+    if all(pictures) and c.get("start") and pictures != (c.get("start"), c.get("end")):
         c["start"], c["end"] = pictures
         if c.get("action"):
             c["prompt"] = prompt_for(proj, c["from"], c["to"], c["action"], c["seconds"], c.get("ending"), c.get("refs", ()))
