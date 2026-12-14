@@ -206,6 +206,17 @@ export default class WorkspaceFilesHandler extends BaseSkillHandler {
         && !fs.existsSync(path.join(WORKSPACE_ROOT, sanitizedPath))
         ? findWorkspaceFilesNamed(WORKSPACE_ROOT, baseName)
         : [];
+      // Empty content over a file that has text is never meant: a long write from a local model
+      // can arrive empty (see append above), and on 2026-11-25 one did, replacing Eve's whole
+      // growth journal (ten weeks of entries) with nothing. Refuse it and leave the file alone.
+      if (appendedTo === null && !content.trim()) {
+        let there = 0;
+        try { there = (await ws.readFile(sanitizedPath)).trim().length; } catch { /* a new file */ }
+        if (there > 0) {
+          console.warn(`   🛑 Workspace write refused: empty content over ${sanitizedPath} (${there} chars kept)`);
+          return this.error(toolCall, `Nothing was written: the content arrived EMPTY, and "${sanitizedPath}" already holds ${there} characters, which are untouched. If you meant to add to the file, send the text again with append=true (a long text in parts, a few hundred lines per call). To really empty a file, delete it with workspace_delete_file.`);
+        }
+      }
       // Replacing a file keeps the old one (WorkspaceService.keepVersion); say so, and say it
       // loudly when the new text is much shorter, which is what a missed append=true looks like.
       let replacedNote = '';

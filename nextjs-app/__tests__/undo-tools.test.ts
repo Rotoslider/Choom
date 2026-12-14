@@ -248,6 +248,10 @@ describe('workspace files: a replaced or deleted file can be brought back', () =
     expect(fs.readFileSync(path.join(root, 'selfies_eve/growth_journal.md'), 'utf-8')).toContain('## Nov 13\nAdded.');
     const folder = parse(await h.execute({ id: 't', name: 'workspace_restore_file', arguments: { path: 'selfies_eve' } }, ctx));
     expect(folder.files_with_versions.join('\n')).toContain('selfies_eve/growth_journal.md');
+    // 2026-11-25: an empty write replaced Eve's whole journal. Now it is refused and the file stays.
+    const e = await h.execute({ id: 't', name: 'workspace_write_file', arguments: { path: 'selfies_eve/growth_journal.md', content: '' } }, ctx);
+    expect(e.error).toContain('arrived EMPTY');
+    expect(fs.readFileSync(path.join(root, 'selfies_eve/growth_journal.md'), 'utf-8')).toContain('## Nov 13\nAdded.');
     const d = parse(await h.execute({ id: 't', name: 'workspace_delete_file', arguments: { path: 'selfies_eve/notes/plan.md' } }, ctx));
     expect(d.message).toContain('workspace_restore_file');
   });
