@@ -39,6 +39,7 @@ All 133 built-in tools are organized into 31 modular **skills** with progressive
 - **Project Management**: Live dashboard for workspace projects with per-project iteration limits, auto-refresh, automatic Choom assignment tracking, and project rename tool. **Per-chat working folder**: with no project active a Choom defaults to her own `selfies_<name>/` folder (and `choom_commons/` for cross-Choom work) — no forced "home project" leaking into unrelated chats. Pin a project for a whole conversation either from the **"Working in" dropdown** in the chat header or just by **saying "we're working in project X"** (the project is stored on the chat and persists across messages — and across the web↔Signal boundary, so you can set it from your phone). A Choom can still create a dedicated project with `workspace_create_project` whenever the work genuinely warrants one
 - **Code Sandbox**: Execute Python and Node.js code in workspace projects with venv/npm support, package installation, timeout enforcement, and output truncation
 - **Background Jobs**: A Choom starts a long command (a big download, a render, a training run) with `start_background_job`; it runs apart from the app, survives app restarts, and when it ends she is woken with its exit code and the end of its log, in the chat where she started it (and on Signal when that chat isn't open on screen)
+- **Undo**: A Choom can take a mistake back herself. A cancelled follow-up is restored whole with `restore_self_followup`; cancelling all of them asks first. A workspace file that was replaced or deleted is kept in `.file_history` and `workspace_restore_file` brings it back; an empty write over a file that has text is refused. `cancel_reminder` removes a reminder set by mistake.
 - **Remote SSH Access**: Per-Choom opt-in SSH access through the owner's configured OpenSSH client, managed in **Edit Choom → Permissions**
 - **Web Scraping & Downloads**: Full JavaScript-rendered page scraping via headless Chromium (`scrape_page_content`) with text extraction and image discovery — works on SPAs, product pages, and dynamic sites. Also static HTML image scraping (`scrape_page_images`), image downloads with WebP-to-PNG auto-conversion (`download_web_image`), and file downloads (`download_web_file` for PDFs, docs, etc.)
 - **PDF Generation & Reading**: Markdown-to-PDF with embedded images (`![caption](path)` syntax + explicit images array) via pdfkit; text extraction from PDFs via `pdftotext` with optional page range
@@ -764,6 +765,7 @@ Long-term memories use SQLite plus ChromaDB in the memory server; chats, setting
 ### Workspace Tools
 - `workspace_write_file` / `workspace_read_file` / `workspace_list_files` (recursive — shows files nested in subfolders with directly-usable paths, so a Choom finds an existing file instead of making a duplicate). Paths are normalized defensively: absolute paths inside the workspace are rebased, case/typo drift in top-level folders is fuzzy-matched to the canonical project, and a bare group-room slug (`d1-robot-project-xxxxxx/...` — the name Chooms know rooms by) redirects into `choom_commons/rooms/<slug>/` instead of silently creating a duplicate room tree at the workspace root
 - `workspace_create_folder` / `workspace_delete_file`
+- `workspace_restore_file` - Undo a write or a delete (see Undo below)
 - `workspace_create_project` - Create a new project folder with `.choom-project.json` metadata, assigned Choom, and description. Appears in the Projects tab in Settings
 - `workspace_rename_project` - Rename a project folder and update its `.choom-project.json` metadata (path traversal protected, duplicate name detection)
 - `workspace_read_pdf` - Extract text from PDF files (optional page range via `pdftotext`)
@@ -789,6 +791,12 @@ Long-term memories use SQLite plus ChromaDB in the memory server; chats, setting
 - `check_background_jobs` - Her jobs, running or ended in the last day: state, run time, exit code, the end of each log
 - `stop_background_job` - Stop one of her running jobs and everything it started (no wake-up for it)
 - `run_ssh_command` - Run a non-interactive command on a remote host. Available only when **Edit Choom → Permissions → Allow remote SSH** is enabled for that Choom.
+
+#### Undo (workspace files)
+- Before `workspace_write_file` replaces a file with different content, and before `workspace_delete_file` removes one, the old file is kept in `<workspace>/.file_history/<its path>/<time stamp>__replaced|deleted`. An append keeps nothing (nothing is lost). Up to 30 versions per file; versions older than 180 days go, except the newest three.
+- `workspace_restore_file(path)` restores the newest kept version that differs from the file now; `version` picks one; `list: true` only lists them; a folder as `path` lists the files in it that can be restored, deleted ones included. What a restore replaces is kept too, so a restore can be undone.
+- A write that replaces a long file with a much shorter one says so in its result. A write whose content arrives empty over a file that has text is refused (a long write from a local model can arrive empty; one emptied a ten-week journal).
+- Not covered: files removed or moved by `run_command`.
 
 #### Background jobs
 
@@ -818,13 +826,14 @@ Google services integration via OAuth2 with offline access. Token stored at `ser
 - `update_calendar_event` - Reschedule or modify existing events (requires event ID from `get_calendar_events`)
 - `delete_calendar_event` - Cancel/remove events by ID
 
-#### Tasks & Reminders (6 tools)
+#### Tasks & Reminders (7 tools)
 - `list_task_lists` - List all Google Task lists
 - `get_task_list` - Get items from a specific list (e.g. "groceries", "to do")
 - `add_to_task_list` - Add items with optional notes
 - `remove_from_task_list` - Remove items by title (case-insensitive match)
-- `create_reminder` - Set timed reminders delivered via Signal (supports "in X minutes" or specific time)
+- `create_reminder` - Set timed reminders delivered via Signal (supports "in X minutes" or specific time). A Choom may set one on her own; when the message did not ask for it, the first call only shows what would be sent and when, and `confirm: true` sets it
 - `get_reminders` - View all pending reminders with optional date filter
+- `cancel_reminder` - Remove one pending reminder by id or by its words (says what it removed)
 
 #### Sheets (5 tools)
 - `list_spreadsheets` - List recent Google Sheets
@@ -1090,7 +1099,7 @@ skill-name/
 | Skill | Tools | Description |
 |-------|-------|-------------|
 | `choom-delegation` | 3 | Multi-agent collaboration: delegate tasks to other Chooms, list team, retrieve results |
-| `self-scheduling` | 4 | A Choom queues its own future tick. `schedule_self_followup` / `schedule_room_followup` / `list_self_followups` / `cancel_self_followup`. Fires as a heartbeat — one-shot, or a routine (`repeat: daily/weekdays/weekly/monthly`) that re-queues itself. Up to 100 concurrent pending per Choom (slot frees when a followup fires or is cancelled), delay clamped to [15 min, 30 days]. |
+| `self-scheduling` | 6 | A Choom queues its own future tick. `schedule_self_followup` / `schedule_room_followup` / `list_self_followups` / `edit_self_followup` / `cancel_self_followup` / `restore_self_followup`. Fires as a heartbeat — one-shot, or a routine (`repeat: daily/weekdays/weekly/monthly`) that re-queues itself. Up to 100 concurrent pending per Choom (slot frees when a followup fires or is cancelled), delay clamped to [15 min, 30 days]. |
 | `memory-management` | 9 | Semantic memory (ChromaDB): store, search, update, delete, stats |
 | `image-generation` | 1 | Stable Diffusion Forge: checkpoint switching, LoRA, self-portrait mode |
 | `web-searching` | 1 | Brave / SerpAPI / SearXNG (cascading fallback) |
@@ -1103,13 +1112,13 @@ skill-name/
 | `google-gmail` | 7 | Gmail: list, read, send, draft, search, archive, reply |
 | `google-contacts` | 2 | Google Contacts: search, get contact details |
 | `google-youtube` | 4 | YouTube: search, video details, channel info, playlist items |
-| `workspace-files` | 7 | Sandboxed file operations + project creation + rename |
+| `workspace-files` | 8 | Sandboxed file operations + project creation + rename; replaced or deleted files are kept and can be restored |
 | `pdf-processing` | 2 | Markdown-to-PDF generation + PDF text extraction |
 | `web-scraping` | 3 | Page image scraping, image/file downloads |
 | `image-analysis` | 1 | Vision LLM analysis (workspace, URL, or base64) |
 | `code-execution` | 9 | Python + Node.js sandbox with venv/npm support; background jobs that wake her when they end; permission-gated remote SSH |
 | `notifications` | 1 | Proactive Signal message delivery |
-| `reminders` | 2 | Timed Signal reminders (create + list) |
+| `reminders` | 3 | Timed Signal reminders (create, list, cancel); a reminder she sets on her own is double-checked first |
 | `plan-mode` | 3 | Structured multi-step plans: create, execute, adjust |
 | `home-assistant` | 5 | Smart home: read sensors, control devices, history trends, home status |
 
@@ -1233,7 +1242,8 @@ Chooms can queue their own future ticks via the `self-scheduling` skill. A queue
 - `schedule_self_followup(at | delay_minutes, prompt, reason?, repeat?, day?)` — `at` is a wall-clock time in the owner's zone; `delay_minutes` is clamped to [15 min, 30 days]; up to 100 concurrent pending per Choom (hard cap on un-fired entries; slot frees when a followup fires or is cancelled), prompt ≤1000 chars
 - `schedule_room_followup(...)` — the same, but the wake-up re-enters a group room (also takes `repeat`/`day`)
 - `list_self_followups()` — one line per pending entry; routines first, marked `↻` with their rule and next fire
-- `cancel_self_followup(id | "all")` — free a slot, discard a stale plan, or end a routine
+- `cancel_self_followup(id | "sf_a, sf_b" | "all")` — free a slot, discard a stale plan, or end a routine. `"all"` first answers with the list it would cancel and cancels nothing; it needs `confirm: true`
+- `restore_self_followup(id | "last")` — undo a cancel: the note goes back as it was (same id, words and routine; a routine whose time passed picks up at its next one). `"last"` restores everything the most recent cancel call removed. `list_self_followups(cancelled: true)` shows the last 30 days of cancels
 
 **Routines (2026-09-12).** `repeat: "daily" | "weekdays" | "weekly" | "monthly"` (weekly takes `day: "fri"`, monthly `day: 1-28`) turns the entry into a routine. A routine is exactly **one** pending file carrying a `repeat` rule and a `series_id`; the moment the bridge claims it (before firing, so a failed run cannot end the series) it writes a fresh pending copy for the next occurrence (`requeued_as` / `requeued_from` link the copies) and tells her in the wake-up preamble that the next one is already queued. Scheduling the same rule/time/day again returns the existing routine (`already_scheduled: true`) instead of a duplicate; cancelling the pending copy ends the series. Times are wall-clock in `America/Denver`, so a 6 PM routine stays at 6 PM across the DST change (`lib/self-followup-recurrence.ts`, mirrored by `_sf_next_occurrence` in `scheduler.py`; both have unit tests — `npx jest self-followup-recurrence` and `venv/bin/python -m unittest test_self_followup_recurrence` in `services/signal-bridge`). The handler also accepts the parameter names models tend to improvise (`routine`, `every`, `day_of_week`, "every friday"). Why: before routines, one evening wake-up spent 16–26 tool calls scheduling, cancelling and re-listing next week's copies of her own rituals (~300k prompt tokens per wake) and held ~30 pending one-shots. A Choom with 8+ pending one-shots and no routine gets a one-line note on her next wake that routines exist, so she can collapse a ladder into one entry herself; nothing is converted for her.
 
