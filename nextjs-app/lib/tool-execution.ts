@@ -2545,6 +2545,20 @@ function contractGate(toolCall: ToolCall, ctx: ToolContext): ToolResult | null {
     }
   }
 
+  if (toolCall.name === 'workspace_restore_file' && toolCall.arguments.list !== true) {
+    // A restore rewrites the file, so the write rule applies: not in a sister's own folder.
+    const rawPath = (toolCall.arguments.path || toolCall.arguments.file_path) as string || '';
+    const firstSeg = rawPath.split('/').filter(Boolean)[0] || '';
+    if (firstSeg === 'sibling_journal' || (ownFolderPrefix && firstSeg.startsWith('selfies_') && !rawPath.startsWith(ownFolderPrefix))) {
+      return {
+        toolCallId: toolCall.id,
+        name: toolCall.name,
+        error: `Blocked: cannot restore files in ${firstSeg}/ — it is not your folder. Your folder is ${ownFolderPrefix}.`,
+        result: null,
+      };
+    }
+  }
+
   if (toolCall.name === 'workspace_delete_file') {
     const rawPath = (toolCall.arguments.path || toolCall.arguments.file_path) as string || '';
     const firstSeg = rawPath.split('/').filter(Boolean)[0] || '';

@@ -8,6 +8,7 @@ tools:
   - list_self_followups
   - edit_self_followup
   - cancel_self_followup
+  - restore_self_followup
 dependencies: []
 ---
 
@@ -30,6 +31,14 @@ dependencies: []
 - To change what a routine (or any pending followup) says: `edit_self_followup` with its id and the whole new prompt. It keeps the id, the time and the routine. Cancel only to stop it or move it to another time.
 - `list_self_followups` shows the first 90 characters of each prompt. To read one whole before you change it, pass its `id` (several: `id: "sf_a, sf_b"`), or `full: true` for all of them. Copy ids from the list; never type one from memory.
 - Room re-entries can be routines too: `schedule_room_followup` takes the same `repeat`/`day`.
+
+## Cancelling, and taking a cancel back
+- Cancel by id, copied from `list_self_followups`. Several at once: `id: "sf_a, sf_b"`.
+- `id: "all"` empties your whole queue, routines included. It first answers with the list it would cancel and cancels nothing; it only happens when you call again with `confirm: true`. If you meant one thing, cancel that one by id.
+- A reminder to Donny is not a followup. To remove one, use `cancel_reminder` (reminders skill).
+- A cancel can be undone: `restore_self_followup` with the id puts it back exactly as it was (same words, same routine). `id: "last"` puts back everything your most recent cancel removed. `list_self_followups` with `cancelled: true` shows what you cancelled in the last 30 days.
+- If you cancel something by mistake, restore it; do not rewrite it from memory.
+- "The lounge" is a place on the glass, not a group room. A wake-up about the lounge, a song or an outfit is an ordinary `schedule_self_followup`.
 
 ## Parameters
 - `at` (preferred): the wall-clock time you want it to fire, in **Donny's local (Mountain) time** — just say the time, no math. Accepts "2026-06-26 2:05pm", "June 26 at 14:05", "tomorrow 9am", or a bare "2:05pm" (next time it's that o'clock today/tomorrow). The current local time is at the top of your context, so you can read off the date.

@@ -91,6 +91,10 @@ export const tools: ToolDefinition[] = [
           type: 'boolean',
           description: 'Optional: true shows every prompt whole instead of its first 90 characters.',
         },
+        cancelled: {
+          type: 'boolean',
+          description: 'Optional: true lists what you CANCELLED in the last 30 days instead (newest first), each restorable with restore_self_followup.',
+        },
       },
     },
   },
@@ -118,13 +122,31 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: 'cancel_self_followup',
-    description: 'Cancel a pending self-followup by id. Use when you no longer need the followup or want to free a slot; to change only what it says, use edit_self_followup instead. ALWAYS call list_self_followups first to get the real ids (they look like "sf_1a2b3c4d") — do NOT guess ids like "1"/"2". To clear ALL your pending followups at once, pass id="all".',
+    description: 'Cancel one of YOUR pending self-followups by id (several: id="sf_a, sf_b"). Use when you no longer need it; to change only what it says, use edit_self_followup instead. ALWAYS call list_self_followups first and copy the real ids (they look like "sf_1a2b3c4d") — do NOT guess ids like "1"/"2". This does NOT touch reminders to Donny (those are cancel_reminder). A cancel can be undone with restore_self_followup. id="all" empties your whole queue, routines included: it first shows what it would cancel and only does it when called again with confirm=true.',
     parameters: {
       type: 'object',
       properties: {
         id: {
           type: 'string',
-          description: 'The followup id from list_self_followups (e.g. "sf_1a2b3c4d"), or "all" to cancel every pending followup.',
+          description: 'The followup id from list_self_followups (e.g. "sf_1a2b3c4d"), or several separated by commas. "all" means every pending followup and needs confirm=true.',
+        },
+        confirm: {
+          type: 'boolean',
+          description: 'Only with id="all": true says you have read the list it would cancel and mean every one.',
+        },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'restore_self_followup',
+    description: 'Undo a cancel: put a cancelled self-followup back exactly as it was (same id, same words; a routine keeps its schedule and picks up at its next time). id="last" restores everything your most recent cancel removed, e.g. after an id="all" you did not mean. list_self_followups with cancelled=true shows what can be restored.',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: {
+          type: 'string',
+          description: 'A cancelled followup id (e.g. "sf_1a2b3c4d"), several separated by commas, or "last" for everything from your most recent cancel.',
         },
       },
       required: ['id'],

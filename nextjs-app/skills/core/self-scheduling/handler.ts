@@ -24,8 +24,10 @@ const TOOL_NAMES = new Set([
   'list_self_followups',
   'cancel_self_followup',
   'edit_self_followup',
+  'restore_self_followup',
 ]);
 
+const CANCELLED_LIST_DAYS = 30; // list_self_followups cancelled=true looks back this far
 const PREVIEW_CHARS = 90; // list_self_followups shows this much of each prompt unless asked for the whole
 
 const MIN_DELAY_MIN = 15; // minimum lead time before a followup may fire
@@ -77,6 +79,8 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
         return this.cancelFollowup(toolCall, ctx);
       case 'edit_self_followup':
         return this.editFollowup(toolCall, ctx);
+      case 'restore_self_followup':
+        return this.restoreFollowup(toolCall, ctx);
       default:
         return this.error(toolCall, `Unknown self-scheduling tool: ${toolCall.name}`);
     }
@@ -143,6 +147,13 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
       // No time argument, but the prompt's heading names one ("Thursday 6:30
       // AM, departure day: …") — use it and say so, rather than lose the
       // wake-up: most models never retried this error (35 of 45, 09-14..28).
+      // Not for a routine, though: a guessed time there repeats for good (Genesis, 2026-12-13: a
+      // Tuesday-morning note that mentioned "9:45 PM" became "every Tue at 9:45 PM").
+      const wantsRoutine = ['repeat', 'routine', 'recurrence', 'recurring', 'every', 'frequency', 'interval']
+        .some(k => args[k] !== undefined && args[k] !== null && args[k] !== '' && args[k] !== false);
+      if (wantsRoutine) {
+        return { error: 'Nothing was scheduled: a routine needs its clock time. Send the same call again with `at` added, e.g. at="7:00pm" (Donny\'s local time); for repeat="weekly" also give `day`, e.g. day="fri".' };
+      }
       const fromHeading = timeFromPromptHeading(typeof args.prompt === 'string' ? args.prompt : '', USER_TZ);
       if (fromHeading && fromHeading.getTime() > now) {
         let t = fromHeading.getTime();
@@ -157,7 +168,7 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
       }
       // Name the keys that DID arrive — "you sent X" beats "you sent nothing"
       // when the model is staring at its own call wondering what was wrong.
-      const KNOWN = new Set(['at', 'delay_minutes', 'prompt', 'reason', 'room']);
+      const KNOWN = new Set(['at', 'delay_minutes', 'prompt', 'reason', 'room', 'day']);
       const extras = Object.keys(args).filter(k => !KNOWN.has(k));
       const sentNote = extras.length ? ` (you sent ${extras.map(k => `\`${k}\``).join(', ')}, which I can't read a time from)` : '';
       return { error: `Provide either \`at\` (an absolute time like "2026-06-26 2:05pm" in Donny's local time) or \`delay_minutes\` (minutes from now)${sentNote}.` };
@@ -363,23 +374,38 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
     // switched tools. In a group turn the room is already known (ctx.groupRoomId),
     // so the redirect resolves trivially and just does the right thing. (These two
     // tools look alike and get mixed up.)
-    const wantsRoom = /\b(?:pop|hop|jump|head|come|get|step)\s+(?:back\s+)?(?:in(?:to)?|to)\b[^.!?]{0,30}\b(?:room|lounge|group\s*chat)\b|\bback (?:in|into) (?:the )?(?:room|lounge|group\s*chat)\b|\bthis room\b|\bthe (?:tune )?lounge\b|\bgroup chat\b|\brejoin\b/i.test(prompt);
+    // 2026-12-14: "lounge" no longer counts. Genesis's lounge is her place on the glass, and her
+    // weekly "pick a song and outfit for the lounge" wake-up was sent to the room tool three times
+    // ("You're in 2 rooms…") until the failure cap switched scheduling off. From a private turn only
+    // words about going back INTO a room count, and only when the room she means can be told;
+    // otherwise this stays the private wake-up she asked for and the result says how to get the other.
+    const returnsToRoom = /\b(?:pop|hop|jump|head|come|get|step)\s+(?:back\s+)?(?:in(?:to)?|to)\b[^.!?]{0,30}\b(?:room|group\s*chat)\b|\bback (?:in|into) (?:the )?(?:room|group\s*chat)\b|\brejoin (?:the |my |our )?(?:room|group\s*chat|sisters)\b/i.test(prompt);
+    const wantsRoom = ctx.groupRoomId
+      ? returnsToRoom || /\bthis room\b|\bgroup chat\b|\brejoin\b/i.test(prompt)
+      : returnsToRoom;
+    let roomHint = '';
     if (wantsRoom) {
-      console.log(`   🔀 ${choomName}: schedule_self_followup → schedule_room_followup (room-return intent auto-routed)`);
-      const roomResult = await this.scheduleRoomFollowup(toolCall, ctx);
-      // Annotate so the Choom learns the correct tool for next time, whether the
-      // routed call succeeded or failed (e.g. she's not actually in a room).
-      if (roomResult.result && typeof roomResult.result === 'object') {
-        const r = roomResult.result as Record<string, unknown>;
-        r.redirected_from = 'schedule_self_followup';
-        r.note = 'Your prompt was about returning to a group room, so this was auto-routed to schedule_room_followup (a room re-entry, not a private 1:1 followup). Call schedule_room_followup directly next time.';
-        if (typeof r.message === 'string') {
-          r.message = `(Auto-routed from schedule_self_followup → schedule_room_followup because your prompt was about a group room.) ${r.message}`;
+      const roomArg = (toolCall.arguments.room as string || '').trim() || undefined;
+      const roomKnown = ctx.groupRoomId ? true : !('error' in await this.resolveRoom(ctx, roomArg));
+      if (!roomKnown) {
+        roomHint = 'This is a PRIVATE wake-up (your own turn, not a room). If you meant to come back into a group room instead, cancel it and use schedule_room_followup with the room name in `room`.';
+      } else {
+        console.log(`   🔀 ${choomName}: schedule_self_followup → schedule_room_followup (room-return intent auto-routed)`);
+        const roomResult = await this.scheduleRoomFollowup(toolCall, ctx);
+        // Annotate so the Choom learns the correct tool for next time, whether the
+        // routed call succeeded or failed (e.g. a time she can't use).
+        if (roomResult.result && typeof roomResult.result === 'object') {
+          const r = roomResult.result as Record<string, unknown>;
+          r.redirected_from = 'schedule_self_followup';
+          r.note = 'Your prompt was about returning to a group room, so this was auto-routed to schedule_room_followup (a room re-entry, not a private 1:1 followup). Call schedule_room_followup directly next time. If you wanted a PRIVATE wake-up, cancel this one and say so in the prompt without "back into the room"/"group chat".';
+          if (typeof r.message === 'string') {
+            r.message = `(Auto-routed from schedule_self_followup → schedule_room_followup because your prompt was about a group room.) ${r.message}`;
+          }
+        } else if (roomResult.error) {
+          roomResult.error = `Tried to auto-route this to schedule_room_followup (your prompt was about returning to a group room), but: ${roomResult.error} If you actually meant a PRIVATE 1:1 followup, reword the prompt without "back into the room"/"group chat".`;
         }
-      } else if (roomResult.error) {
-        roomResult.error = `Tried to auto-route this to schedule_room_followup (your prompt was about a group room), but: ${roomResult.error} If you actually meant a PRIVATE 1:1 followup, reword the prompt without "room"/"lounge"/"group chat".`;
+        return roomResult;
       }
-      return roomResult;
     }
 
     const resolved = this.resolveTrigger(toolCall.arguments);
@@ -468,6 +494,7 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
         now_redundant: covered.map(e => e.id),
         note_redundant: `This routine now covers ${covered.length} of your pending one-shots (${covered.map(e => `${e.id} ${fmtLocal(new Date(e.trigger_at))}`).join('; ')}). Cancel them with cancel_self_followup so you do not wake twice — unless one carries something specific for that day.`,
       } : {}),
+      ...(roomHint ? { note_room: roomHint } : {}),
       trigger_at: entry.trigger_at,
       trigger_at_local: triggerLocal,
       delay_minutes: resolved.effectiveMinutes,
@@ -479,8 +506,29 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
 
   private async listFollowups(toolCall: ToolCall, ctx: SkillHandlerContext): Promise<ToolResult> {
     const pending = listEntries(ctx.choomId, 'pending');
+    const cancelledAll = this.cancelledNewestFirst(ctx.choomId);
+    // cancelled=true: what she cancelled lately, so a mistake can be seen and taken back.
+    const askCancelled = toolCall.arguments?.cancelled === true || /^(true|yes|1)$/i.test(String(toolCall.arguments?.cancelled ?? ''));
+    if (askCancelled) {
+      const since = Date.now() - CANCELLED_LIST_DAYS * 86_400_000;
+      const recent = cancelledAll.filter(e => Date.parse(e.cancelled_at || '') >= since).slice(0, 40);
+      return this.success(toolCall, {
+        success: true,
+        cancelled_count: recent.length,
+        format: 'id | cancelled when | what it was | prompt',
+        cancelled: recent.map(e => `${e.id} | cancelled ${fmtLocal(new Date(e.cancelled_at!))} | ${e.repeat ? `↻ ${describeRepeat(e.repeat)}` : `one-shot for ${fmtLocal(new Date(e.trigger_at))}`} | ${e.prompt.replace(/\s+/g, ' ').trim().slice(0, PREVIEW_CHARS)}`),
+        message: recent.length
+          ? `${recent.length} cancelled in the last ${CANCELLED_LIST_DAYS} days, newest first. restore_self_followup with an id (or several) puts it back; id="last" puts back everything from your most recent cancel.`
+          : `Nothing cancelled in the last ${CANCELLED_LIST_DAYS} days.`,
+      });
+    }
     if (pending.length === 0) {
-      return this.success(toolCall, { success: true, followups: [], message: 'No pending self-followups.' });
+      const dayAgo = Date.now() - 86_400_000;
+      const lately = cancelledAll.filter(e => Date.parse(e.cancelled_at || '') >= dayAgo).length;
+      return this.success(toolCall, {
+        success: true, followups: [],
+        message: `No pending self-followups.${lately ? ` (${lately} ${lately === 1 ? 'was' : 'were'} cancelled in the last 24 hours. If that was a mistake, restore_self_followup with id="last" brings back your most recent cancel; list_self_followups with cancelled=true shows them.)` : ''}`,
+      });
     }
     // Whole notes on request (2026-11-05): the list cut every prompt at 90 characters and nothing
     // showed the rest. Genesis, tidying her 14 hourly check-ins, could judge none of them, and her
@@ -614,7 +662,8 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
   // Cancel ONE pending followup by id. Returns true if it was cancelled, false if
   // it wasn't pending (already fired/cancelled, or never existed). Never throws for
   // the not-found case — idempotent so it can be reused by the bulk path.
-  private cancelOne(choomId: string, id: string): boolean {
+  // `batch` marks everything one call cancelled, so restore_self_followup id="last" can undo it whole.
+  private cancelOne(choomId: string, id: string, batch?: string): boolean {
     const src = entryPath(choomId, 'pending', id);
     const dst = entryPath(choomId, 'cancelled', id);
     if (!fs.existsSync(src)) return false;
@@ -632,6 +681,7 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
       entry.consumed = true;
       entry.status = 'cancelled';
       entry.cancelled_at = new Date().toISOString();
+      if (batch) entry.cancel_batch = batch;
       atomicWriteJson(dst, entry);
     } catch {
       // File is already in cancelled/ — the status is correct enough.
@@ -639,34 +689,83 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
     return true;
   }
 
+  // Cancelled entries, newest cancel first. A cancelled file is never deleted, which is what
+  // makes restore_self_followup possible.
+  private cancelledNewestFirst(choomId: string): QueueEntry[] {
+    return listEntries(choomId, 'cancelled')
+      .filter(e => e.cancelled_at)
+      .sort((a, b) => (b.cancelled_at || '').localeCompare(a.cancelled_at || ''));
+  }
+
   private async cancelFollowup(toolCall: ToolCall, ctx: SkillHandlerContext): Promise<ToolResult> {
     // `followup_id` / `followupId` / `ids`: names models improvise (DeepSeek, 2026-09-12).
     const a = toolCall.arguments;
     const id = String(a.id ?? a.followup_id ?? a.followupId ?? a.followup ?? (Array.isArray(a.ids) && a.ids.length === 1 ? a.ids[0] : '') ?? '').trim();
-    if (!id) return this.error(toolCall, 'id is required — use list_self_followups to see your pending ids, or id="all" to cancel them all.');
+    const several = idsFromArgs(a);
+    if (!id && !several.length) return this.error(toolCall, 'id is required — use list_self_followups to see your pending ids. Several at once: id="sf_a, sf_b".');
+    const line = (e: QueueEntry) => `${followupHead(e)} | ${e.prompt.replace(/\s+/g, ' ').trim().slice(0, 70)}`;
 
-    // Bulk cancel: clear every pending followup in ONE call. Eve had ~15 to clear
-    // and cancelling them one-by-one (after guessing ids) tripped the per-tool
-    // failure cap and disabled the tool mid-cleanup.
+    // Bulk cancel: clear every pending followup. Eve had ~15 to clear and cancelling them
+    // one-by-one (after guessing ids) tripped the per-tool failure cap and disabled the tool
+    // mid-cleanup. But one word should not empty the queue: on 2026-12-13 Genesis meant to remove
+    // ONE junk reminder and called id="all", which took her 14 daily check-ins with it. So "all"
+    // first answers with what it would cancel, and cancels only when asked again with confirm=true.
     if (/^(all|\*|everything|clear)$/i.test(id)) {
       const pending = listEntries(ctx.choomId, 'pending');
+      const confirmed = a.confirm === true || /^(true|yes|1)$/i.test(String(a.confirm ?? ''));
+      if (pending.length > 1 && !confirmed) {
+        const routines = pending.filter(e => e.repeat).length;
+        console.log(`   🛑 Self-followups: ${ctx.choomId} asked to cancel all ${pending.length} — asked to confirm first`);
+        return this.success(toolCall, {
+          success: true,
+          cancelled: false,
+          needs_confirm: true,
+          pending_count: pending.length,
+          routine_count: routines,
+          would_cancel: [...pending].sort((x, y) => (y.repeat ? 1 : 0) - (x.repeat ? 1 : 0) || x.trigger_at.localeCompare(y.trigger_at)).map(line),
+          message: `NOTHING was cancelled. id="all" would cancel all ${pending.length} of your pending followups${routines ? `, ${routines} of them routines (standing wake-ups that would stop for good)` : ''} — they are listed in would_cancel. If you mean only one or a few, cancel them by id (id="sf_a, sf_b"). If you really mean every one, call cancel_self_followup again with id="all" and confirm=true. A reminder to Donny is not a followup: get_reminders lists those and cancel_reminder removes one.`,
+        });
+      }
+      const batch = `cb_${randomUUID().slice(0, 8)}`;
       const cancelled: string[] = [];
-      for (const e of pending) if (this.cancelOne(ctx.choomId, e.id)) cancelled.push(e.id);
+      for (const e of pending) if (this.cancelOne(ctx.choomId, e.id, batch)) cancelled.push(e.id);
       console.log(`   🗑️  Self-followups bulk-cancelled for ${ctx.choomId}: ${cancelled.length}`);
       return this.success(toolCall, {
         success: true,
         cancelled_count: cancelled.length,
         cancelled_ids: cancelled,
         message: cancelled.length
-          ? `Cancelled all ${cancelled.length} pending followup${cancelled.length === 1 ? '' : 's'}.`
+          ? `Cancelled all ${cancelled.length} pending followup${cancelled.length === 1 ? '' : 's'}. If that was a mistake, restore_self_followup with id="last" puts ${cancelled.length === 1 ? 'it' : 'them all'} back.`
           : 'You had no pending followups — nothing to cancel.',
+      });
+    }
+
+    // Several ids in one call: each is named, so a wrong one shows at once.
+    if (several.length > 1) {
+      const before = listEntries(ctx.choomId, 'pending');
+      const batch = `cb_${randomUUID().slice(0, 8)}`;
+      const done: string[] = []; const absent: string[] = [];
+      for (const one of several) {
+        const target = before.find(e => e.id === one);
+        if (target && this.cancelOne(ctx.choomId, one, batch)) done.push(line(target));
+        else absent.push(one);
+      }
+      const remaining = listEntries(ctx.choomId, 'pending').length;
+      console.log(`   🗑️  Self-followups cancelled for ${ctx.choomId}: ${done.length} of ${several.length} asked`);
+      return this.success(toolCall, {
+        success: true,
+        cancelled_count: done.length,
+        cancelled: done,
+        ...(absent.length ? { not_pending: absent } : {}),
+        remaining,
+        message: `Cancelled ${done.length} of the ${several.length} you named${absent.length ? ` (${absent.join(', ')} ${absent.length === 1 ? 'was' : 'were'} not pending)` : ''}. ${remaining} still pending.${done.length ? ' If any of those was a mistake, restore_self_followup with its id puts it back (id="last" puts back all of this call).' : ''}`,
       });
     }
 
     // Name what was cancelled, so a wrong id shows at once (Nov 5: Genesis cancelled her 2:40
     // and 3:40 check-ins meaning others, and only found out by probing every hour).
     const target = listEntries(ctx.choomId, 'pending').find(e => e.id === id);
-    if (this.cancelOne(ctx.choomId, id)) {
+    if (this.cancelOne(ctx.choomId, id, `cb_${randomUUID().slice(0, 8)}`)) {
       const remaining = listEntries(ctx.choomId, 'pending').length;
       const was = target ? followupHead(target).slice(id.length).replace(/^ \| /, ' ').trim() : '';
       const what = target ? target.prompt.replace(/\s+/g, ' ').trim() : '';
@@ -674,7 +773,7 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
       return this.success(toolCall, {
         success: true, cancelled: true, id, remaining,
         ...(target ? { was, prompt: what } : {}),
-        message: `Cancelled ${id}${was ? ` (${was})` : ''}.${remaining ? ` ${remaining} still pending.` : ''}${target ? ' If that is not the one you meant, schedule it again now with the prompt above, which is what it said.' : ''}`,
+        message: `Cancelled ${id}${was ? ` (${was})` : ''}.${remaining ? ` ${remaining} still pending.` : ''} If that is not the one you meant, restore_self_followup with id="${id}" puts it back as it was.`,
       });
     }
 
@@ -682,7 +781,7 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
     // pending — already holds). Returning an ERROR here used to count as a hard
     // failure; two guessed ids ("1","2") tripped the per-tool cap and DISABLED the
     // tool, blocking the real cancels that came after. Hand back the actual pending
-    // list so the model retries with a correct id (or uses id="all").
+    // list so the model retries with a correct id.
     const pending = listEntries(ctx.choomId, 'pending');
     return this.success(toolCall, {
       success: true,
@@ -691,8 +790,88 @@ export default class SelfSchedulingHandler extends BaseSkillHandler {
       id,
       pending: pending.map(e => ({ id: e.id, trigger_at: e.trigger_at, prompt: e.prompt.slice(0, 80) })),
       message: pending.length
-        ? `No pending followup with id "${id}" (already fired/cancelled, or the id was wrong — nothing to cancel). Your ${pending.length} actual pending id${pending.length === 1 ? ' is' : 's are'}: ${pending.map(e => e.id).join(', ')}. To clear them all at once, call cancel_self_followup with id="all".`
+        ? `No pending followup with id "${id}" (already fired/cancelled, or the id was wrong — nothing to cancel). Your ${pending.length} actual pending id${pending.length === 1 ? ' is' : 's are'}: ${pending.map(e => e.id).join(', ')}. Several can go in one call: id="sf_a, sf_b".`
         : `No pending followup with id "${id}", and you have no pending followups at all — nothing to cancel.`,
+    });
+  }
+
+  // Undo a cancel (2026-12-14). A cancel only moves the note to cancelled/, so it can be moved
+  // back whole: same id, same words, same routine. Genesis lost 14 check-in routines to one
+  // id="all" the night before and could only say "I'll rebuild what matters" — they had been
+  // tuned over six weeks and she could not have rewritten them from memory.
+  private async restoreFollowup(toolCall: ToolCall, ctx: SkillHandlerContext): Promise<ToolResult> {
+    const a = toolCall.arguments || {};
+    const raw = String(a.id ?? a.followup_id ?? a.followupId ?? '').trim();
+    const wanted = idsFromArgs(a);
+    const cancelled = this.cancelledNewestFirst(ctx.choomId);
+    const choomName = ((ctx.choom as Record<string, unknown>)?.name as string) || 'unknown';
+
+    let targets: QueueEntry[] = [];
+    const notes: string[] = [];
+    if (wanted.length) {
+      for (const id of wanted) {
+        const e = cancelled.find(c => c.id === id) || listEntries(ctx.choomId, 'cancelled').find(c => c.id === id);
+        if (e) { targets.push(e); continue; }
+        const bucket = (['pending', 'fired', 'error'] as Bucket[]).find(b => fs.existsSync(entryPath(ctx.choomId, b, id)));
+        notes.push(`${id}: ${bucket === 'pending' ? 'is already pending — nothing to restore' : bucket === 'fired' ? 'already fired; it was not cancelled' : 'not among your cancelled followups (list_self_followups with cancelled=true shows them)'}`);
+      }
+    } else if (!raw || /^(last|latest|recent|undo|newest)$/i.test(raw)) {
+      const newest = cancelled[0];
+      if (!newest) {
+        return this.success(toolCall, { success: true, restored_count: 0, message: 'You have no cancelled followups, so there is nothing to restore.' });
+      }
+      const t0 = Date.parse(newest.cancelled_at!);
+      targets = newest.cancel_batch
+        ? cancelled.filter(e => e.cancel_batch === newest.cancel_batch)
+        : cancelled.filter(e => Math.abs(Date.parse(e.cancelled_at!) - t0) <= 5000); // cancels from before batches were marked: one call lands within a moment
+    } else {
+      return this.error(toolCall, `id must be a followup id like "sf_1a2b3c4d" (several: "sf_a, sf_b"), or "last" for everything your most recent cancel removed. list_self_followups with cancelled=true shows what can be restored.`);
+    }
+
+    const now = Date.now();
+    const restored: string[] = [];
+    for (const e of targets) {
+      const pending = listEntries(ctx.choomId, 'pending');
+      if (pending.length >= MAX_PENDING_PER_CHOOM) { notes.push(`${e.id}: not restored — you already have ${pending.length} pending (max ${MAX_PENDING_PER_CHOOM})`); continue; }
+      if (pending.some(p => p.id === e.id)) { notes.push(`${e.id}: is already pending`); continue; }
+      const where = e.target === 'room' ? 'room' : 'signal';
+      let triggerAt = new Date(e.trigger_at);
+      if (e.repeat) {
+        const twin = pending.find(p => p.repeat && ((e.series_id && p.series_id === e.series_id)
+          || seriesKey(p.repeat, p.target === 'room' ? 'room' : 'signal', p.room_id) === seriesKey(e.repeat!, where, e.room_id)));
+        if (twin) { notes.push(`${e.id}: not restored — the same routine (${describeRepeat(e.repeat)}) is already running as ${twin.id}`); continue; }
+        // Its next time passed while it was cancelled: pick the routine up at its next occurrence.
+        if (triggerAt.getTime() <= now + 60_000) triggerAt = nextOccurrence(e.repeat, new Date(now + 60_000));
+      } else if (triggerAt.getTime() <= now) {
+        notes.push(`${e.id}: not restored — it was a one-shot for ${fmtLocal(triggerAt)} and that time has passed. If it still matters, schedule it again; it said: "${e.prompt.replace(/\s+/g, ' ').trim()}"`);
+        continue;
+      }
+      const src = entryPath(ctx.choomId, 'cancelled', e.id);
+      const dst = entryPath(ctx.choomId, 'pending', e.id);
+      const back: QueueEntry = { ...e, status: 'pending', consumed: false, trigger_at: triggerAt.toISOString(), restored_at: new Date(now).toISOString() };
+      delete back.cancelled_at;
+      delete back.cancel_batch;
+      try {
+        // Whole file first, then one rename into pending/: the scheduler never sees it half-written.
+        atomicWriteJson(src, back);
+        atomicMove(src, dst);
+      } catch (err) {
+        notes.push(`${e.id}: could not be restored (${err instanceof Error ? err.message : String(err)})`);
+        continue;
+      }
+      restored.push(`${followupHead(back)} | ${back.prompt.replace(/\s+/g, ' ').trim().slice(0, 70)}`);
+    }
+
+    console.log(`   ♻️  Self-followups restored for ${choomName}: ${restored.length}${notes.length ? ` (${notes.length} not)` : ''}`);
+    return this.success(toolCall, {
+      success: true,
+      restored_count: restored.length,
+      restored,
+      ...(notes.length ? { not_restored: notes } : {}),
+      pending_count: listEntries(ctx.choomId, 'pending').length,
+      message: restored.length
+        ? `Restored ${restored.length} followup${restored.length === 1 ? '' : 's'}: same id, same words${restored.some(r => r.includes('↻')) ? ', and routines keep their schedule' : ''}.${notes.length ? ` ${notes.length} could not be restored; see not_restored.` : ''}`
+        : `Nothing was restored.${notes.length ? ' See not_restored for why.' : ''}`,
     });
   }
 }

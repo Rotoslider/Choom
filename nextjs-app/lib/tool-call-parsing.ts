@@ -1091,6 +1091,9 @@ export function tryRescueContentTool(raw: string | undefined): Record<string, un
   return result;
 }
 
+/** Donny asking to be reminded: "remind me…", "set a reminder…", "don't let me forget…". */
+export const USER_ASKS_REMINDER = /\bremind(?:er|ers)?\b|\bremind\s+me\b|\bdon'?t\s+let\s+me\s+forget\b|\bnudge\s+me\b|\bping\s+me\b|\bwake\s+me\b/i;
+
 // Extract tool calls from the LLM's text when it describes tool actions but doesn't
 // emit structured tool_calls (common with local models that ignore tool_choice=required).
 // Instead of nudging and hoping the model will emit structured calls, we parse what
@@ -1184,8 +1187,12 @@ export function extractToolCallFromText(
     }
   }
 
-  // Create reminder
+  // Create reminder — only when the USER's message asks for one. Her own words are not a request:
+  // on 2026-12-13 Genesis said "the reminder's already set for 9:45" about an old one, and this
+  // made a new reminder out of Donny's whole sentence ("the show just ended. I'll shut down the
+  // house and be right there"), sent to his phone 30 minutes later.
   if (availableToolNames.has('create_reminder') &&
+    USER_ASKS_REMINDER.test(userMessage) &&
     /(?:remind|set\w*\s+(?:a\s+)?reminder|creat\w*\s+(?:a\s+)?reminder)/i.test(lower)) {
     // Try to extract time from the text
     const timeMatch = llmText.match(/(?:at|for)\s+(\d{1,2}(?::\d{2})?\s*(?:AM|PM|am|pm))/i);

@@ -11,6 +11,7 @@ tools:
   - workspace_create_project
   - workspace_delete_file
   - workspace_rename_project
+  - workspace_restore_file
 dependencies: []
 ---
 
@@ -24,6 +25,12 @@ dependencies: []
 - Create directory → `workspace_create_folder`
 - Remove file → `workspace_delete_file`
 - Rename project → `workspace_rename_project`
+- Undo a write or a delete → `workspace_restore_file`
+
+## Undo
+- `workspace_write_file` without `append: true` REPLACES the whole file. To add an entry to a journal or a log, always pass `append: true`.
+- Every time a file is replaced or deleted, the old one is kept. `workspace_restore_file` with the `path` brings back the newest earlier version; `list: true` shows the kept versions; a folder as `path` shows which files in it (deleted ones too) can be restored. A restore can be undone the same way.
+- Files removed with `run_command` (rm, mv) are NOT kept. Use the workspace tools for anything you would mind losing.
 
 ## Important
 - **Always use workspace_create_project first** before writing project files

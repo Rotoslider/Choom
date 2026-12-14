@@ -19,6 +19,7 @@ const TOOL_NAMES = new Set([
   'workspace_create_project',
   'workspace_delete_file',
   'workspace_rename_project',
+  'workspace_restore_file',
 ]);
 
 // Top-level shared workspaces. These live at the workspace root and must NOT
@@ -105,6 +106,8 @@ export default class WorkspaceFilesHandler extends BaseSkillHandler {
         return this.deleteFile(toolCall);
       case 'workspace_rename_project':
         return this.renameProject(toolCall);
+      case 'workspace_restore_file':
+        return this.restoreFile(toolCall);
       default:
         return this.error(toolCall, `Unknown workspace tool: ${toolCall.name}`);
     }
@@ -203,6 +206,20 @@ export default class WorkspaceFilesHandler extends BaseSkillHandler {
         && !fs.existsSync(path.join(WORKSPACE_ROOT, sanitizedPath))
         ? findWorkspaceFilesNamed(WORKSPACE_ROOT, baseName)
         : [];
+      // Replacing a file keeps the old one (WorkspaceService.keepVersion); say so, and say it
+      // loudly when the new text is much shorter, which is what a missed append=true looks like.
+      let replacedNote = '';
+      if (appendedTo === null) {
+        try {
+          const before = await ws.readFile(sanitizedPath);
+          if (before && before !== toWrite && !toWrite.startsWith(before)) {
+            const muchShorter = before.length > 400 && toWrite.length < before.length * 0.6;
+            replacedNote = muchShorter
+              ? ` WARNING: this REPLACED a longer file (${before.length} chars before, ${toWrite.length} now). If you meant to ADD to it, call workspace_restore_file(path="${sanitizedPath}") to get the earlier text back, then write your addition with append=true.`
+              : ` (This replaced the ${before.length}-char file that was there; the earlier version is kept, and workspace_restore_file(path="${sanitizedPath}") brings it back.)`;
+          }
+        } catch { /* a new file */ }
+      }
       const result = await ws.writeFile(sanitizedPath, toWrite);
 
       if (appendedTo === null) sessionFileCount.created++;
@@ -218,7 +235,7 @@ export default class WorkspaceFilesHandler extends BaseSkillHandler {
         ? `Saved as a new file. ${sameNameElsewhere.length === 1 ? 'Another file with this name already exists' : 'Other files with this name already exist, newest first'}:\n${describeNamedFiles(sameNameElsewhere)}\nIf you meant to add to ${sameNameElsewhere.length === 1 ? 'that one' : 'one of those'}, update it instead (append=true adds to the end). If this is a separate file on purpose, carry on.`
         : '';
       console.log(`   📝 Workspace write: ${sanitizedPath}${pathNote}${inferredPath ? ' (inferred)' : ''}${appendNote}${sameNameNote ? ` (same name also at ${sameNameElsewhere.map(f => f.path).join(', ')})` : ''}`);
-      return this.success(toolCall, { success: true, message: result + appendNote + pathNote + inferredNote, path: sanitizedPath, ...(appendedTo !== null && { appended: true }), ...(sameNameNote && { note: sameNameNote }) });
+      return this.success(toolCall, { success: true, message: result + appendNote + pathNote + inferredNote + replacedNote, path: sanitizedPath, ...(appendedTo !== null && { appended: true }), ...(sameNameNote && { note: sameNameNote }) });
     } catch (err) {
       console.error('   ❌ Workspace write error:', err instanceof Error ? err.message : err);
       return this.error(toolCall, `Failed to write file: ${err instanceof Error ? err.message : 'Unknown error'}`);
@@ -516,10 +533,54 @@ export default class WorkspaceFilesHandler extends BaseSkillHandler {
       await ws.deleteFile(filePath);
 
       console.log(`   🗑️ Workspace delete: ${filePath}`);
-      return this.success(toolCall, { success: true, message: `Deleted: ${filePath}` });
+      return this.success(toolCall, { success: true, message: `Deleted: ${filePath}. If that was a mistake, workspace_restore_file(path="${filePath}") brings it back.` });
     } catch (err) {
       console.error('   ❌ Workspace delete error:', err instanceof Error ? err.message : err);
       return this.error(toolCall, `Failed to delete file: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    }
+  }
+
+  // Bring back an earlier version of a file, or a deleted file (2026-12-14). With list=true, or a
+  // folder as the path, it only shows what is kept.
+  private async restoreFile(toolCall: ToolCall): Promise<ToolResult> {
+    try {
+      const a = toolCall.arguments || {};
+      const filePath = stripMisplacedSharedPrefix(this.sanitizePath(String(a.path || a.file_path || a.filename || '')));
+      const version = typeof a.version === 'string' && a.version.trim() ? a.version.trim() : undefined;
+      const listOnly = a.list === true || /^(true|yes|1)$/i.test(String(a.list ?? ''));
+      const ws = new WorkspaceService(WORKSPACE_ROOT, WORKSPACE_MAX_FILE_SIZE_KB, WORKSPACE_ALLOWED_EXTENSIONS);
+      const when = (d: Date) => d.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Denver' });
+
+      const versions = filePath ? await ws.listVersions(filePath) : [];
+      if (!versions.length) {
+        // A folder (or nothing kept under that name): show which files near it can be restored.
+        const near = await ws.listFilesWithHistory(filePath && !/\.[a-z0-9]{1,6}$/i.test(filePath) ? filePath : path.dirname(filePath || '.') === '.' ? '' : path.dirname(filePath));
+        return this.success(toolCall, {
+          success: true,
+          restored: false,
+          files_with_versions: near.map(f => `${f.path} | ${f.versions} version${f.versions === 1 ? '' : 's'}, newest kept ${when(f.newest)}${f.exists ? '' : ' | DELETED (restore brings it back)'}`),
+          message: near.length
+            ? `${filePath && /\.[a-z0-9]{1,6}$/i.test(filePath) ? `No earlier version of "${filePath}" is kept. ` : ''}These files ${filePath ? 'in that folder ' : ''}have earlier versions; call workspace_restore_file with one of these paths.`
+            : `No earlier versions are kept ${filePath ? `for "${filePath}" or anything beside it` : 'anywhere yet'}. Versions are kept from 2026-12-14 on, each time a file is replaced or deleted.`,
+        });
+      }
+      const lines = versions.map(v => `${v.version} | kept ${when(v.savedAt)} | ${v.size} bytes | ${v.why === 'deleted' ? 'the file as it was when deleted' : v.why === 'restored-over' ? 'what a restore replaced' : 'the file before a write replaced it'}`);
+      if (listOnly) {
+        return this.success(toolCall, { success: true, restored: false, path: filePath, versions: lines, message: `${versions.length} earlier version${versions.length === 1 ? '' : 's'} of "${filePath}", newest first. Call again without list (newest that differs from the file now) or with version="<stamp>".` });
+      }
+      const r = await ws.restoreFile(filePath, version);
+      console.log(`   ♻️  Workspace restore: ${filePath} ← ${r.version} (${r.size} bytes${r.replacedSize !== null ? `, replacing ${r.replacedSize}` : ', file was gone'})`);
+      return this.success(toolCall, {
+        success: true,
+        restored: true,
+        path: filePath,
+        version: r.version,
+        size: r.size,
+        message: `Restored "${filePath}" to its version from ${r.version} (${r.size} bytes).${r.replacedSize !== null ? ` What was there (${r.replacedSize} bytes) is kept as a version too, so this can be undone the same way.` : ' The file had been deleted and is back.'} Read it to check it is the one you wanted${versions.length > 1 ? `; ${versions.length - 1} other version${versions.length === 2 ? '' : 's'} can be listed with list=true` : ''}.`,
+      });
+    } catch (err) {
+      console.error('   ❌ Workspace restore error:', err instanceof Error ? err.message : err);
+      return this.error(toolCall, `Failed to restore file: ${err instanceof Error ? err.message : 'Unknown error'}`);
     }
   }
 

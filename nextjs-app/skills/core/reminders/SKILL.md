@@ -6,6 +6,7 @@ author: system
 tools:
   - create_reminder
   - get_reminders
+  - cancel_reminder
 dependencies: []
 ---
 
@@ -16,6 +17,7 @@ dependencies: []
 - "Remind me at 3pm" → `create_reminder` with time "3:00 PM"
 - "Show my reminders" → `get_reminders`
 - Reminders for specific date → `get_reminders` with date param
+- Remove a reminder (set by mistake, no longer needed) → `cancel_reminder` with its `id` from `get_reminders`, or `text` with some of its words. It removes ONE and says what it removed. Never use `cancel_self_followup` for this: that tool only touches your own wake-ups.
 
 ## Important
 - Time format: "4:00 PM", "3:30 AM", or "15:00" (with colon)

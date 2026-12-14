@@ -124,8 +124,11 @@ describe('schedule_self_followup — time only in the prompt heading (2026-09-28
 
   test('a heading with no clock time still errors', async () => {
     const res = await handler.execute(call({ prompt: 'Sunday morning check-in routine: warm greeting for Donny.', repeat: 'daily' }), ctx);
-    expect(res.error).toContain('Provide either `at`');
+    // 2026-12-14: with repeat, the error says a routine needs its clock time.
+    expect(res.error).toContain('a routine needs its clock time');
     expect(written).toHaveLength(0);
+    const plain = await handler.execute(call({ prompt: 'Sunday morning check-in: warm greeting for Donny.' }), ctx);
+    expect(plain.error).toContain('Provide either `at`');
   });
 });
 

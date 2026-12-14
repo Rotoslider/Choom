@@ -31,6 +31,9 @@ export interface QueueEntry {
   consumed: boolean;
   fired_at?: string;
   cancelled_at?: string;
+  // One cancel call marks everything it cancelled, so restore_self_followup id="last" undoes it whole (2026-12-14).
+  cancel_batch?: string;
+  restored_at?: string;
   updated_at?: string;
   status?: Bucket;
   // Where this followup fires. Absent/'signal' = the original 1:1 heartbeat →

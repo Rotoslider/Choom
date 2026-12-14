@@ -25,6 +25,24 @@ export const tools: ToolDefinition[] = [
     },
   },
   {
+    name: 'cancel_reminder',
+    description:
+      'Remove ONE pending reminder to Donny, e.g. one set by mistake. Give its `id` from get_reminders (ids look like "reminder_web_1797224105287"), or `text`: words from the reminder, which must match exactly one. The result says what it removed and when it was due, so it can be set again with create_reminder if that was wrong. This is for reminders only: your own wake-ups are cancel_self_followup.',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: {
+          type: 'string',
+          description: 'The reminder id from get_reminders.',
+        },
+        text: {
+          type: 'string',
+          description: 'Alternative to id: some of the reminder\'s words. Must match exactly one pending reminder.',
+        },
+      },
+    },
+  },
+  {
     name: 'get_reminders',
     description:
       'Get pending reminders. Use when the user asks "show my reminders", "what reminders do I have", or "any reminders today". Optionally filter by date.',

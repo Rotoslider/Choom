@@ -4,11 +4,30 @@
  * Path traversal prevention, extension validation, and size limits.
  */
 
-import { readFile, writeFile, mkdir, readdir, stat, unlink, realpath } from 'fs/promises';
+import { readFile, writeFile, mkdir, readdir, stat, unlink, realpath, rename, copyFile, rm } from 'fs/promises';
 import { readdirSync, readFileSync } from 'fs';
 import { exec } from 'child_process';
 import path from 'path';
 import { buildSandboxEnv } from './sandbox-env';
+
+/**
+ * Earlier versions of workspace files (2026-12-14). Before a write replaces a file with different
+ * content, and before a delete, the old file goes to <root>/.file_history/<its path>/ under a
+ * time stamp, and restoreFile() brings one back. Eve wiped a run of her journal entries in
+ * November by writing the file without append=true, and nothing could give them back.
+ * An append loses nothing, so it keeps no version.
+ */
+export const HISTORY_DIR = '.file_history';
+const HISTORY_KEEP = 30;          // versions kept per file
+const HISTORY_MAX_DAYS = 180;     // older ones go, except the newest three
+export interface FileVersion {
+  /** Stamp that names the version, e.g. "2026-12-14T07-31-05-123Z". */
+  version: string;
+  /** Why it was kept: the file was about to be replaced or deleted. */
+  why: 'replaced' | 'deleted' | 'restored-over';
+  size: number;
+  savedAt: Date;
+}
 
 interface FileEntry {
   name: string;
@@ -250,6 +269,11 @@ export class WorkspaceService {
     await this.ensureRoot();
     // Ensure parent directory exists
     await mkdir(path.dirname(fullPath), { recursive: true });
+    // What is there now is kept first, unless the new content only adds to its end.
+    try {
+      const before = await readFile(fullPath, 'utf-8');
+      if (before && before !== content && !content.startsWith(before)) await this.keepVersion(fullPath, 'replaced');
+    } catch { /* no file yet, or unreadable: nothing to keep */ }
     await writeFile(fullPath, content, 'utf-8');
 
     // Verify the written file is still within workspace (symlink check)
@@ -323,6 +347,7 @@ export class WorkspaceService {
       const results: FileEntry[] = [];
 
       for (const entry of entries) {
+        if (entry.name === HISTORY_DIR) continue; // kept versions are reached with workspace_restore_file, not browsed
         const entryPath = path.join(fullPath, entry.name);
         if (entry.isDirectory()) {
           results.push({ name: entry.name, type: 'directory', size: 0 });
@@ -494,6 +519,125 @@ export class WorkspaceService {
       throw new Error(`Symlink traversal blocked: file resolves outside workspace`);
     }
 
-    await unlink(fullPath);
+    // Kept, not gone: restoreFile() can bring it back. If it can't be kept, it is still deleted.
+    await this.keepVersion(fullPath, 'deleted').catch(() => null);
+    await unlink(fullPath).catch(err => { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; });
+  }
+
+  private historyDirFor(fullPath: string): string {
+    return path.join(this.rootPath, HISTORY_DIR, path.relative(this.rootPath, fullPath));
+  }
+
+  /** Copy the file as it is now into its history folder. Returns the version stamp, or null if there was nothing to keep. */
+  private async keepVersion(fullPath: string, why: FileVersion['why']): Promise<string | null> {
+    const rel = path.relative(this.rootPath, fullPath);
+    if (!rel || rel.startsWith('..') || rel.split(path.sep)[0] === HISTORY_DIR) return null;
+    let st;
+    try { st = await stat(fullPath); } catch { return null; }
+    if (!st.isFile() || st.size === 0) return null;
+    const dir = this.historyDirFor(fullPath);
+    await mkdir(dir, { recursive: true });
+    let version = new Date().toISOString().replace(/[:.]/g, '-');
+    for (let n = 1; ; n++) { // two saves in one millisecond must not overwrite each other
+      const taken = (await readdir(dir).catch(() => [] as string[])).some(f => f.startsWith(version + '__'));
+      if (!taken) break;
+      version = `${version.replace(/_\d+$/, '')}_${n}`;
+    }
+    // A deleted file is moved (no second copy of a big picture or video); a replaced one is copied.
+    if (why === 'deleted') await rename(fullPath, path.join(dir, `${version}__${why}`));
+    else await copyFile(fullPath, path.join(dir, `${version}__${why}`));
+    await this.pruneHistory(dir).catch(() => undefined);
+    return version;
+  }
+
+  private async pruneHistory(dir: string): Promise<void> {
+    const names = (await readdir(dir)).filter(f => f.includes('__')).sort().reverse(); // newest first
+    const cutoff = Date.now() - HISTORY_MAX_DAYS * 86_400_000;
+    for (let i = 0; i < names.length; i++) {
+      if (i < 3) continue;
+      let old = i >= HISTORY_KEEP;
+      if (!old) { try { old = (await stat(path.join(dir, names[i]))).mtimeMs < cutoff; } catch { /* gone */ } }
+      if (old) await rm(path.join(dir, names[i]), { force: true });
+    }
+  }
+
+  /** Earlier versions of one file, newest first. Empty when none were kept. */
+  async listVersions(relativePath: string): Promise<FileVersion[]> {
+    const dir = this.historyDirFor(this.resolveSafe(relativePath));
+    let names: string[];
+    try { names = await readdir(dir); } catch { return []; }
+    const out: FileVersion[] = [];
+    for (const name of names) {
+      const cut = name.lastIndexOf('__');
+      if (cut < 0) continue;
+      try {
+        const st = await stat(path.join(dir, name));
+        if (st.isFile()) out.push({ version: name.slice(0, cut), why: name.slice(cut + 2) as FileVersion['why'], size: st.size, savedAt: st.mtime });
+      } catch { /* gone */ }
+    }
+    return out.sort((a, b) => b.version.localeCompare(a.version));
+  }
+
+  /**
+   * Files under a folder that have earlier versions kept (root-relative paths, newest change
+   * first), with whether the file itself still exists: how a deleted file is found again.
+   */
+  async listFilesWithHistory(relativeFolder: string = '', max = 60): Promise<Array<{ path: string; versions: number; newest: Date; exists: boolean }>> {
+    const base = path.join(this.rootPath, HISTORY_DIR, path.relative(this.rootPath, this.resolveSafe(relativeFolder || '.')));
+    const found: Array<{ path: string; versions: number; newest: Date; exists: boolean }> = [];
+    const walk = async (dir: string, depth: number): Promise<void> => {
+      let entries;
+      try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+      const versions = entries.filter(e => e.isFile() && e.name.includes('__'));
+      if (versions.length) {
+        const rel = path.relative(path.join(this.rootPath, HISTORY_DIR), dir);
+        let newest = new Date(0);
+        for (const v of versions) { try { const m = (await stat(path.join(dir, v.name))).mtime; if (m > newest) newest = m; } catch { /* gone */ } }
+        let exists = true;
+        try { await stat(path.join(this.rootPath, rel)); } catch { exists = false; }
+        found.push({ path: rel.split(path.sep).join('/'), versions: versions.length, newest, exists });
+      }
+      if (depth < 8) for (const e of entries) if (e.isDirectory()) await walk(path.join(dir, e.name), depth + 1);
+    };
+    await walk(base, 0);
+    return found.sort((a, b) => b.newest.getTime() - a.newest.getTime()).slice(0, max);
+  }
+
+  /**
+   * Put an earlier version back. `version` omitted: the newest kept version that differs from
+   * what is there now. What is there now is kept as a version first, so a restore can itself be
+   * undone. Returns the version restored and the sizes before and after.
+   */
+  async restoreFile(relativePath: string, version?: string): Promise<{ version: string; why: string; size: number; replacedSize: number | null }> {
+    const fullPath = this.resolveSafe(relativePath);
+    const dir = this.historyDirFor(fullPath);
+    const versions = await this.listVersions(relativePath);
+    if (!versions.length) throw new Error(`No earlier version of "${relativePath}" is kept`);
+    let current: Buffer | null = null;
+    try { current = await readFile(fullPath); } catch { /* deleted: any version will do */ }
+    let pick: FileVersion | undefined;
+    if (version) {
+      const want = version.trim();
+      pick = versions.find(v => v.version === want) || versions.find(v => v.version.startsWith(want));
+      if (!pick) throw new Error(`"${relativePath}" has no version "${version}". Kept versions: ${versions.map(v => v.version).join(', ')}`);
+    } else {
+      for (const v of versions) {
+        const body = await readFile(path.join(dir, `${v.version}__${v.why}`));
+        if (!current || !body.equals(current)) { pick = v; break; }
+      }
+      if (!pick) throw new Error(`Every kept version of "${relativePath}" is the same as the file now`);
+    }
+    const src = path.join(dir, `${pick.version}__${pick.why}`);
+    if (current) await this.keepVersion(fullPath, 'restored-over');
+    await mkdir(path.dirname(fullPath), { recursive: true });
+    const tmp = `${fullPath}.restoring.${process.pid}.${Date.now()}`;
+    await copyFile(src, tmp);
+    await rename(tmp, fullPath);
+    const realWrittenPath = await realpath(fullPath);
+    if (!(await this.assertInsideRoot(realWrittenPath))) {
+      await unlink(fullPath);
+      throw new Error(`Symlink traversal blocked: file resolves outside workspace`);
+    }
+    return { version: pick.version, why: pick.why, size: pick.size, replacedSize: current ? current.length : null };
   }
 }

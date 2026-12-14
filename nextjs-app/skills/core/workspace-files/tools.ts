@@ -4,7 +4,7 @@ export const tools: ToolDefinition[] = [
   {
     name: 'workspace_write_file',
     description:
-      'Write or overwrite a file in the project workspace. Supports .md, .txt, .json, .py, .ts, .tsx, .js, .jsx, .html, .css, .csv, .tsv, .sh, .bash, .yaml, .yml, .xml, .sql, .toml, .ini, .cfg, .r, .ipynb, .log extensions. Parent directories are created automatically.',
+      'Write or overwrite a file in the project workspace (to ADD to an existing file, pass append=true; without it the whole file is replaced — the old version is kept and workspace_restore_file brings it back). Supports .md, .txt, .json, .py, .ts, .tsx, .js, .jsx, .html, .css, .csv, .tsv, .sh, .bash, .yaml, .yml, .xml, .sql, .toml, .ini, .cfg, .r, .ipynb, .log extensions. Parent directories are created automatically.',
     parameters: {
       type: 'object',
       properties: {
@@ -75,13 +75,36 @@ export const tools: ToolDefinition[] = [
   {
     name: 'workspace_delete_file',
     description:
-      'Delete a file from the project workspace. Cannot delete directories — only files.',
+      'Delete a file from the project workspace. Cannot delete directories — only files. The deleted file is kept and workspace_restore_file brings it back.',
     parameters: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
           description: 'Relative path of the file to delete',
+        },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'workspace_restore_file',
+    description:
+      'Undo a file mistake: bring back an earlier version of a workspace file, or a file that was deleted. Every time a file is replaced (workspace_write_file without append) or deleted, the old one is kept. With only `path`, restores the newest kept version that differs from the file now. list=true shows the kept versions without changing anything; give a folder as `path` to see which files in it (deleted ones too) can be restored. A restore can itself be undone the same way.',
+    parameters: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description: 'Relative path of the file (e.g. "selfies_eve/growth_journal.md"), or a folder to see what can be restored in it.',
+        },
+        version: {
+          type: 'string',
+          description: 'Optional: the stamp of the version to restore, copied from list=true (e.g. "2026-12-14T07-31-05-123Z").',
+        },
+        list: {
+          type: 'boolean',
+          description: 'Optional: true only lists the kept versions of this file.',
         },
       },
       required: ['path'],

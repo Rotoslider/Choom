@@ -4,6 +4,7 @@ import type { ToolCall, ToolResult } from '@/lib/types';
 const REMINDER_TOOLS = new Set([
   'create_reminder',
   'get_reminders',
+  'cancel_reminder',
 ]);
 
 export default class RemindersHandler extends BaseSkillHandler {
@@ -17,6 +18,8 @@ export default class RemindersHandler extends BaseSkillHandler {
         return this.getReminders(toolCall);
       case 'create_reminder':
         return this.createReminder(toolCall, ctx.message);
+      case 'cancel_reminder':
+        return this.cancelReminder(toolCall);
       default:
         return this.error(toolCall, `Unknown reminder tool: ${toolCall.name}`);
     }
@@ -49,7 +52,7 @@ export default class RemindersHandler extends BaseSkillHandler {
               weekday: 'short', month: 'short', day: 'numeric',
               hour: 'numeric', minute: '2-digit', timeZone: 'America/Denver',
             });
-            return `- "${r.text}" at ${time}`;
+            return `- "${r.text}" at ${time} (id ${r.id})`;
           }).join('\n');
 
       console.log(`   Get reminders: ${reminders.length} found`);
@@ -58,6 +61,56 @@ export default class RemindersHandler extends BaseSkillHandler {
     } catch (err) {
       console.error('   Get reminders failed:', err instanceof Error ? err.message : err);
       return this.error(toolCall, `Failed to get reminders: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    }
+  }
+
+  // Remove one reminder (2026-12-14). There was no way to: on 2026-12-13 a junk reminder was made
+  // from Donny's own sentence, Genesis looked for a tool to remove it, found only
+  // cancel_self_followup, and its id="all" took her 14 check-in routines instead.
+  private async cancelReminder(toolCall: ToolCall): Promise<ToolResult> {
+    try {
+      const a = toolCall.arguments || {};
+      const id = String(a.id ?? a.reminder_id ?? a.reminderId ?? '').trim();
+      const words = String(a.text ?? a.query ?? '').trim().toLowerCase();
+      if (!id && !words) return this.error(toolCall, 'Give the reminder `id` from get_reminders, or `text` with some of its words.');
+      const baseUrl = process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
+      const res = await fetch(`${baseUrl}/api/reminders`, { method: 'GET' });
+      if (!res.ok) throw new Error('Failed to fetch reminders');
+      const reminders = await res.json() as Array<{ id: string; text: string; remind_at: string }>;
+      const when = (r: { remind_at: string }) => new Date(r.remind_at).toLocaleString('en-US', {
+        weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Denver',
+      });
+      const lines = reminders.map(r => `${r.id} | ${when(r)} | ${r.text}`);
+      const matches = id
+        ? reminders.filter(r => r.id === id)
+        : reminders.filter(r => (r.text || '').toLowerCase().includes(words));
+      if (matches.length !== 1) {
+        // Not an error: nothing was removed and the list to pick from is right here.
+        return this.success(toolCall, {
+          success: true,
+          cancelled: false,
+          pending: lines,
+          message: matches.length === 0
+            ? `No pending reminder ${id ? `has the id "${id}"` : `contains "${words}"`} — nothing was removed. ${reminders.length ? 'The pending reminders are listed in `pending`; copy an id from there.' : 'There are no pending reminders at all.'}`
+            : `${matches.length} reminders contain "${words}" — nothing was removed. Pass the id of the one you mean (see \`pending\`).`,
+        });
+      }
+      const gone = matches[0];
+      const del = await fetch(`${baseUrl}/api/reminders?id=${encodeURIComponent(gone.id)}`, { method: 'DELETE' });
+      if (!del.ok) throw new Error(`Failed to remove reminder: ${await del.text()}`);
+      console.log(`   🗑️  Reminder cancelled: ${gone.id} "${gone.text.slice(0, 60)}" (was due ${when(gone)})`);
+      return this.success(toolCall, {
+        success: true,
+        cancelled: true,
+        id: gone.id,
+        text: gone.text,
+        was_due: when(gone),
+        remaining: reminders.length - 1,
+        message: `Removed the reminder "${gone.text}" (was due ${when(gone)}). ${reminders.length - 1} still pending. If that was the wrong one, set it again with create_reminder using that text and time.`,
+      });
+    } catch (err) {
+      console.error('   Cancel reminder failed:', err instanceof Error ? err.message : err);
+      return this.error(toolCall, `Failed to cancel reminder: ${err instanceof Error ? err.message : 'Unknown error'}`);
     }
   }
 

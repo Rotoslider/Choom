@@ -18,7 +18,7 @@ export function dropStaleReads(readOnly: ReadonlySet<string>, tool: string, ...c
 }
 
 /** Tools that take something back: cancel_self_followup, delete_memory, update_calendar_event, … */
-const UNDOES = /(?:^|_)(?:cancel|delete|remove|clear|edit|update|unschedule)(?:_|$)/;
+const UNDOES = /(?:^|_)(?:cancel|delete|remove|clear|edit|update|unschedule|restore)(?:_|$)/;
 
 export function undoesSomething(tool: string): boolean {
   return UNDOES.test(tool);

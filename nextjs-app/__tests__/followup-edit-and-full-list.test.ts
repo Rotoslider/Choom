@@ -127,7 +127,7 @@ describe('edit_self_followup is offered where cancel is', () => {
     const edit = tools.find(t => t.name === 'edit_self_followup');
     expect(edit?.parameters.required).toEqual(['id', 'prompt']);
     const list = tools.find(t => t.name === 'list_self_followups');
-    expect(Object.keys(list?.parameters.properties || {})).toEqual(['id', 'full']);
+    expect(Object.keys(list?.parameters.properties || {})).toEqual(['id', 'full', 'cancelled']);
   });
 
   test('the skill lists it, and delegated workers lose it with the rest', () => {
