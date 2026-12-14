@@ -1,5 +1,6 @@
 import { BaseSkillHandler, SkillHandlerContext } from '@/lib/skill-handler';
 import type { ToolCall, ToolResult } from '@/lib/types';
+import { USER_ASKS_REMINDER } from '@/lib/tool-call-parsing';
 
 const REMINDER_TOOLS = new Set([
   'create_reminder',
@@ -245,6 +246,25 @@ export default class RemindersHandler extends BaseSkillHandler {
         }
       } catch { /* continue if dedup check fails */ }
 
+      // A reminder she sets on her own gets one double check (Donny, 2026-12-14: they should be
+      // able to set reminders for him, "maybe a double check… are you sure you want to create a
+      // reminder for Donny"). When his message asked for it, or she has already confirmed, it is
+      // set at once. Otherwise nothing is set yet and she is shown exactly what he would get.
+      const confirmed = toolCall.arguments.confirm === true || /^(true|yes|1)$/i.test(String(toolCall.arguments.confirm ?? ''));
+      if (!confirmed && !USER_ASKS_REMINDER.test(userMessage || '')) {
+        const whenLocal = remindAt.toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Denver' });
+        const noTime = !minutesFromNow && !timeStr;
+        console.log(`   ❓ Reminder not set yet (asked to confirm): "${text.slice(0, 60)}" for ${whenLocal}`);
+        return this.success(toolCall, {
+          success: true,
+          created: false,
+          needs_confirm: true,
+          would_send: text,
+          would_send_at: whenLocal,
+          message: `NOT set yet — one check first, because Donny did not ask for this reminder in his message. It would send a Signal message to DONNY'S PHONE on ${whenLocal}${noTime ? ' (you gave no time, so that is 30 minutes from now)' : ''}, saying: "${text}". Are you sure you want to create this reminder for Donny? If yes, call create_reminder again with the same text and time and confirm=true. If it is a note for yourself, use schedule_self_followup instead. If you did not mean to set a reminder at all, do nothing: nothing was created.`,
+        });
+      }
+
       const reminderId = `reminder_web_${Date.now()}`;
       const remindAtISO = remindAt.toISOString();
 
@@ -266,7 +286,8 @@ export default class RemindersHandler extends BaseSkillHandler {
 
       return this.success(toolCall, {
         success: true,
-        message: `Reminder set for ${timeFormatted} (~${minutesUntil} minutes from now). You'll get a Signal message: "${text}"`,
+        message: `Reminder set for ${timeFormatted} (~${minutesUntil} minutes from now). Donny will get a Signal message: "${text}". If it was set by mistake, cancel_reminder with id "${reminderId}" removes it.`,
+        id: reminderId,
         remind_at: remindAtISO,
       });
     } catch (reminderError) {

@@ -16,6 +16,10 @@ export const tools: ToolDefinition[] = [
           type: 'number',
           description: 'Minutes from now to trigger the reminder (e.g. 30 for "in 30 minutes")',
         },
+        confirm: {
+          type: 'boolean',
+          description: 'You may set a reminder for Donny on your own when it would help him. When he did not ask for it in his message, the first call sets nothing and shows what he would get and when; call again with the same text and time and confirm=true to set it.',
+        },
         time: {
           type: 'string',
           description: 'Specific time for the reminder — "4:00 PM", "3:30 AM", "15:00", or bare "4pm". A date may be included ("2026-06-14 9:00 AM", "6/14 5pm"); a timezone suffix like "MDT" is accepted and ignored (times are Mountain). Bare times with no date roll to tomorrow if already past today.',

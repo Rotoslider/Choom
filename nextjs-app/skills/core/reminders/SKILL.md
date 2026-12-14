@@ -6,7 +6,6 @@ author: system
 tools:
   - create_reminder
   - get_reminders
-  - cancel_reminder
 dependencies: []
 ---
 
@@ -17,7 +16,11 @@ dependencies: []
 - "Remind me at 3pm" → `create_reminder` with time "3:00 PM"
 - "Show my reminders" → `get_reminders`
 - Reminders for specific date → `get_reminders` with date param
-- Remove a reminder (set by mistake, no longer needed) → `cancel_reminder` with its `id` from `get_reminders`, or `text` with some of its words. It removes ONE and says what it removed. Never use `cancel_self_followup` for this: that tool only touches your own wake-ups.
+
+## Setting one on your own
+- You may set a reminder for Donny without being asked, when it would help him (a pill, a heater, an appointment). He likes that.
+- When his message did not ask for it, the first `create_reminder` call sets nothing: it shows the text and the time he would get it. If that is right, call again with the same text and time and `confirm: true`. If he asked ("remind me…"), it is set at once.
+- Always give a time (`time` or `minutes_from_now`). With neither, it would go in 30 minutes.
 
 ## Important
 - Time format: "4:00 PM", "3:30 AM", or "15:00" (with colon)
