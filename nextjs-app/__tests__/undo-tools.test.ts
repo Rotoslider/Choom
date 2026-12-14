@@ -106,6 +106,7 @@ describe('follow-ups: cancel all asks first, and a cancel can be undone', () => 
     const one = parse(await h.execute(call('cancel_self_followup', { id: ids[0] }), ctx));
     expect(one.cancelled).toBe(true);
     expect(one.message).toContain(`restore_self_followup with id="${ids[0]}"`);
+    jest.setSystemTime(new Date(FIXED_NOW.getTime() + 60_000)); // the clock is frozen here; a later call is later
     const two = parse(await h.execute(call('cancel_self_followup', { id: `${ids[1]}, ${ids[2]}` }), ctx));
     expect(two.cancelled_count).toBe(2);
     expect(names('pending')).toEqual([`${ids[3]}.json`]);
@@ -115,6 +116,7 @@ describe('follow-ups: cancel all asks first, and a cancel can be undone', () => 
     const first = parse(await h.execute(call('restore_self_followup', { id: ids[0] }), ctx));
     expect(first.restored_count).toBe(1);
     expect(names('pending')).toHaveLength(4);
+    jest.setSystemTime(FIXED_NOW);
   });
 
   test('a routine whose time passed while cancelled picks up at its next time; a passed one-shot is not restored', async () => {
