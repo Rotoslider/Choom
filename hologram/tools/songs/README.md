@@ -117,6 +117,19 @@ same windows, which the joiner dissolved into each other (jumps at 2:36, 2:42, 2
 now, the joiner refuses overlapping patches, and a patch that still has its fault after both re-rolls is
 left out instead of joined in.
 
+**Hands that aren't there (You Only Get One, Dec 15).** The Studio said "NOT READY: a third hand is still in at
+1:43" and the night spent 90 minutes on two patches (both refused), but the song had no third hand. The
+counter had taken the lamp by the piano and the glasses on the bar for hands, once her hair, and had read one
+hand twice (a moving hand, the hand round the microphone). `handcount.py` now gives every frame with three or
+more hands a second look: a hand has to lie on her (her outline from MediaPipe's selfie segmenter,
+`~/.cache/mediapipe/selfie_multiclass_256x256.tflite`; without that file the check is skipped and it says so),
+has to have skin under it when her other hands do, and two skeletons over the same fingers are one hand.
+`hands.log` ends with what was taken out ("not hands after a second look: 6 not on her, 3 read twice").
+Checked on the older songs: Stay Like That's real third hand (4:03 to the end) is still found; the patches
+for Stay Like That P1 (0:31) and the lone reads in Say It Slow were one hand read twice.
+What the counter still can't see: a grown hand lying exactly on a real one, and the arm at her side in Say It
+Slow 4:26 (both hands on the microphone read as one, so the arm made "two"). Donny's eye is the check for those.
+
 1. **audio:** the song as it is, in the singer's own voice. The vocals are separated, then the lead is taken
    apart from the backing singers by a second model (below, "Backing singers"); gated, it drives her lips. (`--voice her`
    converts the lead to her voice with Seed-VC instead; not good enough yet, below.)
