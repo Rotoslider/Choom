@@ -44,6 +44,13 @@ happening in the Choom app: listening, thinking, using tools, changing clothes, 
 - **Places.** A Choom can have places of her own, like Genesis's campfire. When she asks, the glass
   cuts to her full body and she sits down there, stays about ten minutes (talking from there if you
   talk to her), then gets up and comes back.
+  - **A place can fill the whole glass.** Aloy's porch is the first: a wooden porch on a stone house,
+    looking west over the valley to the mountains. It has three spots (the steps, the chair with her
+    coffee, standing by the post with the binoculars) and she moves between them, walking from the
+    chair to the post and back.
+  - **Its sky follows the real one.** Dusk around sunset and sunrise, night with the lantern lit, a
+    clear blue day, grey when it is overcast or raining, snow when it is below freezing.
+  - How it is made: Glass Studio's README, "A place that fills the whole glass".
 - **Walking on and off.** On a screensaver turn the one leaving walks off (or vanishes) and the next
   walks on (or appears), for Chooms who have those clips.
 - **Songs (the lounge shows).** Genesis can sing a whole song on the glass, with its music: four so

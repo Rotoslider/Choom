@@ -663,6 +663,50 @@ lounge and same for other rooms for the other girls").
   with their clips: on the glass, kept, to review, planned, and the clips that take her there and back. Its
   warnings come from the same readiness check as On the glass. **Review**, **On the glass** and **Plan & render**
   open those tabs on that place.
+- **A place that fills the whole glass** (Aloy's porch, Dec 15; the first one). Her other places are a lit
+  island that fades into black. This one is a whole picture, lit to its edges, and it is one place with
+  several **spots**, each a look of its own: `porch` (sitting on the steps), `porchchair` (in the chair with
+  her coffee), `porchpost` (standing by the post, binoculars at hand).
+  - **In her project** each spot's look has `fullFrame` (the picture is not faded at its edges), `world`
+    (`"porch"`: the place it belongs to) and, on the spot the place is named after, `worldDoes` (how the
+    place is described to her). The ready-made ideas `porch`, `porchchair` and `porchpost` in
+    `activities.json` carry these and the spot's own clips.
+  - **Its pictures were made outside the form** (Klein through Wan2GP, 1440x1920): an empty porch drawn
+    from a photo of the real view, then her added from her full body, then her face redrawn from her
+    close-up, because Klein gives a figure that small a stranger's face. Asking Klein to change a finished
+    picture's geometry fails; redraw the empty porch with the change and add her again.
+  - **Skies.** Each spot has four more looks, `porch@skyday`, `@skygrey`, `@skysnow`, `@skynight` (look
+    field `"sky"`); the plain look is dusk. They are the same picture relit, not clothes, and stay out of
+    her closet. The glass picks one from the real sun and weather (`living.js` `skyNow`): night when the
+    sun is down, dusk within 45 minutes of sunset or sunrise, snow when it is below freezing or snow is
+    reported, grey when overcast or raining, otherwise day. `POST :8765/control {"sky":"grey"}` holds one
+    for a test, `{"sky":null}` lets go.
+  - **Going there.** She asks for the place by its name (`glass_move` "porch"). There is no clip that
+    takes her there: the glass cuts to one of its spots under the sky of the hour, and she moves to
+    another spot every few minutes, for a stay of about ten.
+  - **Clips.** A spot's loop is `aloy_porchchair`, under a sky `aloy_skyday-porchchair`; a move there
+    `aloy_skyday-porchchair_sip`. A **walk** from one spot to another is
+    `aloy_[skyday-]porchchair_walk_porchpost`, with the first spot's picture as its start and the
+    second's as its end. The glass plays a walk only for that move, never by chance; spots without a
+    walk between them change with a cut. In **Plan & render**, a spot's own moves are under *This
+    activity's own clips*, and a move made for one sky is offered for the others under *Same clips*.
+  - **Give each clip its own seed.** The Studio tells finished files apart by seed. Ten walks planned at
+    once shared one seed and came back under each other's names. Re-roll such a group in one go and
+    they get seeds of their own.
+  - **A camera that strays.** On a full picture the video model sometimes pans, pushes in or cuts to a
+    close shot; it is seed luck, so re-roll. Judge it on something solid that she never stands in front
+    of (the stone wall), not on the sky: clouds, a flat snow sky and stars read as hundreds of pixels of
+    drift that isn't there.
+  - **The build holds the scene still** (`tools/make_alive.py` `steady_background`, for clips whose
+    looks are in `prefs.json` `steady`). A few pixels of drift and a shimmer in the depth look like the
+    whole porch swimming on a hologram. So each frame is set back onto the first, its light evened to
+    the first frame's (a lamp's flare otherwise glows in a patch around her), and everything that isn't
+    her, colour and depth, comes from the first frame. A walk is held the same way, except that what
+    she changes stays changed (the mug she sets down), and the background, the light and the view go
+    over from the first frame's to the last frame's as she walks, so the walk ends on the picture the
+    next loop starts on.
+  - **Small face.** She is about a third of the picture's height, so her face is some 75 pixels wide in
+    the render and her eyes come out soft. Re-rolls change how, not whether. On the glass it passes.
 
 ### When she wears what
 
