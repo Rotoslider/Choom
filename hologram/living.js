@@ -1341,10 +1341,51 @@ function bedOutfit(p) {
 // for it plays (genesis_patiochange_coolstargaze_motes), else a cut.
 const PLACE_CHANGE_AFTER_MS = setting('placeChangeAfterSeconds', 20) * 1000;
 const PLACE_CHOICE_MS = setting('placeChoiceHours', 3) * 3600000;
+// ---- A place that fills the whole glass, with spots and skies (Aloy's porch, Dec 15 2026) ---------------
+// Her porch is three pictures of one place (the steps, the chair, the post where her binoculars hang): its
+// spots, listed per place in prefs.json "worlds" ({porchchair: "porch"}, from the looks' "world" in the Studio).
+// One stay covers them all, and while she's quiet she moves from spot to spot (spotMove). Each spot has its
+// picture under other skies, looks named like clothes for a place (porch@skynight); the real sky picks one
+// (skyNow), she arrives under it, and it changes with a cut as the sun goes down. No clip takes her there
+// or back: a place that is the whole picture can't fade in around her, so she arrives and leaves with a cut.
+const SKY = /^sky/;
+const walksSpot = (c) => clipMoods(c).includes('spot');  // a walk from one spot to another: never by chance
+const worldOf = (p, place) => p.prefs?.worlds?.[place] || place;
+const spotsOf = (p, world) => [...new Set(p.alive.clips.map((c) => basePose(poseFrom(c))))].filter((b) => isPlace(b) && worldOf(p, b) === world);
+const talkLoop = (p, look) => p.alive.clips.findIndex((c) => poseFrom(c) === look && poseTo(c) === look && clipMoods(c).includes('talk'));
+const DUSK_MINUTES = setting('duskMinutes', 45), SNOW_BELOW_F = setting('snowBelowF', 32);
+const SPOT_MS = setting('spotMinutes', 2.5) * 60000;
+let debugSky;  // debug: /control {"sky": "night" | "day" | "grey" | "snow" | "dusk"}, null for the real one
+// The sky over her place now: null is dusk (the place's own pictures), around sunset and sunrise; night while
+// the sun is down (Home Assistant's next sunset and sunrise: whichever comes first says where the sun is);
+// by day snow when it's reported or freezing (Donny: "it does not stay below freezing most days in winter"),
+// grey when it's overcast or raining, else a clear day.
+function skyNow() {
+  if (debugSky) return debugSky === 'dusk' ? null : `sky${debugSky}`;
+  const now = Date.now(), day = 24 * 3600000;
+  const set = Date.parse(weather.sunset || ''), rise = Date.parse(weather.sunrise || '');
+  const from = (t) => { if (!t) return Infinity; const d = (((t - now) % day) + day) % day; return Math.min(d, day - d); };  // the last one was a day before the next
+  if (Math.min(from(set), from(rise)) <= DUSK_MINUTES * 60000) return null;
+  const up = set && rise ? (((set - now) % day) + day) % day < (((rise - now) % day) + day) % day : !nightNow();
+  if (!up) return 'skynight';
+  const d = String(weather.description || '').toLowerCase(), t = weather.temperature;
+  if (/snow|sleet|flurr/.test(d) || (typeof t === 'number' && t < SNOW_BELOW_F)) return 'skysnow';
+  if (weatherKind() === 'rain' || /overcast|mostly cloudy|^cloudy|rain|drizzle|shower|storm|thunder|fog|mist/.test(d)) return 'skygrey';
+  return 'skyday';
+}
+// The look of a spot under the sky now, if she has it there (else its own, dusk).
+function skyLook(p, base) {
+  const sky = skyNow();
+  return sky && talkLoop(p, `${base}@${sky}`) >= 0 ? `${base}@${sky}` : base;
+}
 const placeClothes = (p, place) => [...new Set(p.alive.clips.filter((c) => poseFrom(c) === poseTo(c) && basePose(poseFrom(c)) === place &&
   outfitOf(poseFrom(c)) && clipMoods(c).includes('talk')).map((c) => outfitOf(poseFrom(c))))];
 function placeWear(p, place) {
   const there = placeClothes(p, place);
+  if (there.some((o) => SKY.test(o))) {  // a place with skies: the sky now (clothes for a sky, a coat in the snow, come later)
+    const sky = skyNow();
+    return sky && there.includes(sky) ? sky : null;
+  }
   if (!there.length || !p.stay) return null;
   const asked = wardrobe(p).placeChosen;
   if (asked && Date.now() - asked.at < PLACE_CHOICE_MS && (asked.o === null || there.includes(asked.o))) return asked.o;
@@ -1479,7 +1520,7 @@ function seekClip(p, pose, wanted, after = -1) {
   const targets = new Set(ks.filter((k) => clipMoods(clips[k]).includes(wanted)).map((k) => poseFrom(clips[k])));
   // (Not through a change of clothes: an expression in her night look isn't worth changing out of it.)
   const toward = ks.find((k) => poseFrom(clips[k]) === pose && poseTo(clips[k]) !== pose && targets.has(poseTo(clips[k])) &&
-                                !clipMoods(clips[k]).includes('change') && !goes(clips[k]));
+                                !clipMoods(clips[k]).includes('change') && !goes(clips[k]) && !walksSpot(clips[k]));
   return toward ?? -1;
 }
 
@@ -1609,14 +1650,17 @@ function nextClip(p, after) {
     const now = performance.now(), place = basePose(pose);
     // `back`: the look she came from, cut back to once she's up (a full-body move from here cuts back here).
     // One stay per place, whatever she changes into there.
-    if (!p.stay || p.stay.place !== place) {
+    if (!p.stay || worldOf(p, p.stay.place) !== worldOf(p, place)) {
       p.stay = { place, since: now, until: now + PLACE_STAY_MS, back: p.cutFrom && !isPlace(p.cutFrom) ? p.cutFrom : p.alive.home || 'main' };
     }
+    if (p.stay.place !== place) Object.assign(p.stay, { place, spotSince: now });  // another spot of the same place: the same stay
     const done = now > p.stay.until || want === 'sleep', up = done || stage.on || p.leaving != null;
     // Clothes she wears only here (placeWear): into them after a little while, at a quiet moment, and
     // back out before she gets up (not for the campfire circle or her turn ending: those don't wait).
     const wear = up ? null : placeWear(p, place);
-    if (outfitOf(pose) !== wear && (done || (!up && quiet && now - p.stay.since > PLACE_CHANGE_AFTER_MS))) {
+    // A sky is not clothes: it changes at once (a cut), and she doesn't go back to dusk before she leaves.
+    const skies = SKY.test(wear || '') || SKY.test(outfitOf(pose) || '');
+    if (outfitOf(pose) !== wear && (skies ? !up && quiet : done || (!up && quiet && now - p.stay.since > PLACE_CHANGE_AFTER_MS))) {
       const to = wear ? `${place}@${wear}` : place;
       const change = clips.map((c, k) => k).filter((k) => poseFrom(clips[k]) === pose && poseTo(clips[k]) === to);
       if (change.length) {
@@ -1626,6 +1670,25 @@ function nextClip(p, after) {
       }
       const loop = up ? -1 : clips.findIndex((c) => poseFrom(c) === to && poseTo(c) === to && clipMoods(c).includes('talk'));
       if (loop >= 0) return loop;  // no clip for it: a cut
+    }
+    // Another spot of the same place now and then while she's quiet (the steps, the chair, the post): with
+    // the clip that walks her there if she has one under this sky, else a cut.
+    if (!up && want === 'idle' && !p.moveWanted && !p.emotion) {
+      p.stay.spotSince ??= now;
+      if (now - p.stay.spotSince > SPOT_MS * (0.7 + 0.6 * Math.random())) {
+        const sky = outfitOf(pose), under = (b) => (sky ? `${b}@${sky}` : b);
+        const others = spotsOf(p, worldOf(p, place)).filter((b) => b !== place && talkLoop(p, under(b)) >= 0);
+        p.stay.spotSince = now;
+        if (others.length) {
+          const walks = clips.map((c, k) => k).filter((k) => poseFrom(clips[k]) === pose && walksSpot(clips[k]) && others.some((b) => poseTo(clips[k]) === under(b)));
+          if (walks.length) {
+            const k = walks[Math.floor(Math.random() * walks.length)];
+            (p.moments ||= new Set()).add(k);
+            return k;
+          }
+          return talkLoop(p, under(others[Math.floor(Math.random() * others.length)]));
+        }
+      }
     }
     if (up) {
       p.cutFrom = p.stay.back;
@@ -1716,9 +1779,23 @@ function nextClip(p, after) {
     (p.moments ||= new Set()).add(song);
     return song;
   }
-  if (p.moveWanted && free && isPlace(pose) && clips.some((c) => p.moveWanted.sources.has(c.source) && basePose(poseTo(c)) === basePose(pose))) {
+  if (p.moveWanted && free && isPlace(pose) && clips.some((c) => p.moveWanted.sources.has(c.source) && worldOf(p, basePose(poseTo(c))) === worldOf(p, basePose(pose)))) {
     p.moveWanted = null;  // asked for the place she's at: she stays longer
     if (p.stay) p.stay.until = performance.now() + PLACE_STAY_MS;
+  }
+  // A place with no clip that takes her there (her porch: the whole picture): she asked for it with its
+  // loops (closet.py moves), and is there after a cut, at one of its spots under the sky now.
+  if (p.moveWanted && free && !isPlace(pose) && !asleep && songWanted(p) < 0) {
+    const there = clips.filter((c) => p.moveWanted.sources.has(c.source) && isPlace(poseFrom(c)) && poseFrom(c) === poseTo(c) && !outfitOf(poseFrom(c)));
+    if (there.length && !clips.some((c) => p.moveWanted.sources.has(c.source) && goes(c))) {
+      const k = talkLoop(p, skyLook(p, poseFrom(there[Math.floor(Math.random() * there.length)])));
+      if (k >= 0) {
+        p.moveWanted = null;
+        p.cutFrom = pose;  // where she goes back to (p.stay.back)
+        post('glass', { choom: p.id, picked: clips[k].source });
+        return k;
+      }
+    }
   }
   // A song still waiting for quiet is left alone here: on Dec 10 she asked for Stay Like That mid-reply,
   // this took it as a move, found no clip in her clothes and dropped it ("not in the clothes she has on").
@@ -1728,7 +1805,7 @@ function nextClip(p, after) {
     const here = asked.filter((k) => poseFrom(clips[k]) === pose);
     const wide = asked.filter((k) => poseFrom(clips[k]) === fullOf(pose));
     const starts = new Set(asked.filter((k) => !isFull(poseFrom(clips[k]))).map((k) => poseFrom(clips[k])));
-    const toward = clips.findIndex((c) => poseFrom(c) === pose && poseTo(c) !== pose && starts.has(poseTo(c)) && !clipMoods(c).includes('change') && !goes(c));
+    const toward = clips.findIndex((c) => poseFrom(c) === pose && poseTo(c) !== pose && starts.has(poseTo(c)) && !clipMoods(c).includes('change') && !goes(c) && !walksSpot(c));
     if (!here.length && !wide.length && toward >= 0) return toward; // Aloy raises her hand first
     const from = here.length ? here : wide;
     if (!from.length) post('glass', { choom: p.id, missed: [...p.moveWanted.sources][0] || null, why: 'not in the clothes she has on' });
@@ -1839,7 +1916,7 @@ function nextClip(p, after) {
   const home = p.alive.home || (clips.some((c) => poseFrom(c) === 'relaxed' && clipMoods(c).includes('talk')) ? 'relaxed' : 'main');
   const handMove = (k) => poseTo(clips[k]) !== pose && WAKING_POSES.has(poseTo(clips[k])) && !clipMoods(clips[k]).includes('change');
   if (want === 'talk' && !justMoved) pool.push(...all.filter((k) => handMove(k) && !pool.includes(k)));
-  const stays = all.filter((k) => !goes(clips[k]));  // never off to a place or the empty glass by chance
+  const stays = all.filter((k) => !goes(clips[k]) && !walksSpot(clips[k]));  // never off to a place, another spot or the empty glass by chance
   if (!pool.length) pool = fits.length ? fits : stays.filter((k) => k !== after);   // the only fitting clip may repeat
   if (!pool.length) pool = stays.length ? stays : [0];
   // The pose's main loop comes up twice as often as each other idle clip.
@@ -2742,6 +2819,7 @@ function onControl(ev) {
   if (ev.weather && typeof ev.weather === 'object') weather = ev.weather; // debug: pretend weather
   if (typeof ev.hour === 'number' || ev.hour === null) debugHour = ev.hour;
   if (typeof ev.sleep === 'boolean') debugSleep = ev.sleep;
+  if ('sky' in ev) debugSky = ev.sky || undefined;  // debug: the sky over her place (night, day, grey, snow, dusk; null: the real one)
   if (ev.glassReset === true) for (const p of portraits) if (p.alive && wardrobe(p).chosen) { wardrobe(p).chosen = null; saveWardrobe(p); } // forget clothes they chose
   if (ev.activity === true) lastVoiceNearby = performance.now(); // someone talking near the tower (tower_ears)
   if (ev.chime === 'open' || ev.chime === 'close') chime(ev.chime);  // the tower's reply window

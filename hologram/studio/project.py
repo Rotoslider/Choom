@@ -361,7 +361,7 @@ class Project:
         there = {}
         for lid, look in sorted(self.looks.items()):
             o, place = outfit_of(lid), base_of(lid)
-            if o and look.get("does") and place not in closet.SEATS:
+            if o and look.get("does") and place not in closet.SEATS and not look.get("sky"):  # (a sky is not clothes)
                 worn = look.get("wearing") or closet.wearing(look.get("subject", ""), main)
                 entry = there.setdefault(o, {"tags": look.get("tags") or closet.default_tags(lid, f"wearing {worn}", main),
                                              "wearing": worn, "places": []})
@@ -369,8 +369,12 @@ class Project:
         data = {"usual": usual, "looks": looks,
                 "moves": {n: c["tags"] for n, c in sorted(self.clips.items()) if c.get("tags")},
                 # Her places (sitting by her campfire): where she is and how, for her request and the answer.
-                "places": {lid: look["does"] for lid, look in sorted(self.looks.items())
-                           if look.get("does") and lid not in closet.SEATS and "@" not in lid},
+                # A place with several spots (looks with "world": Aloy's porch) is one place to her, under the
+                # world's name, described by its "worldDoes"; "worlds" lists its spots for the glass.
+                "places": {lid: look.get("worldDoes") or look["does"] for lid, look in sorted(self.looks.items())
+                           if look.get("does") and lid not in closet.SEATS and "@" not in lid and look.get("world", lid) == lid},
+                **({"worlds": worlds} if (worlds := {w: sorted(l for l, k in self.looks.items() if k.get("world") == w and "@" not in l)
+                                                     for w in sorted({k["world"] for k in self.looks.values() if k.get("world")})}) else {}),
                 **({"placeClothes": there} if there else {})}
         text = json.dumps(data, indent=1) + "\n"
         if not f.exists() or f.read_text() != text:
@@ -394,8 +398,16 @@ class Project:
         f = PORTRAITS / self.id / "prefs.json"
         if not f.parent.is_dir():
             return
+        # steady: her places that fill the whole glass (fullFrame: Aloy's porch); a build holds their
+        # background still (tools/make_alive.py steady_background).
+        steady = sorted(l for l, look in self.looks.items() if look.get("fullFrame"))
         text = json.dumps({"fullShare": self.data.get("fullShare", {}),
-                           "scenes": sorted(l for l, look in self.looks.items() if look.get("scene"))}, indent=1) + "\n"
+                           "scenes": sorted(l for l, look in self.looks.items() if look.get("scene")),
+                           **({"steady": steady} if steady else {}),
+                           # worlds: the spots of a place that is several pictures ({"porchchair": "porch"}); one stay
+                           # covers them and she moves between them (living.js spotMove).
+                           **({"worlds": worlds} if (worlds := {l: k["world"] for l, k in sorted(self.looks.items())
+                                                                if k.get("world") and "@" not in l}) else {})}, indent=1) + "\n"
         if not f.exists() or f.read_text() != text:
             part = f.with_suffix(".prefs-part")
             part.write_text(text)

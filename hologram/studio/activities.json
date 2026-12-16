@@ -1,5 +1,5 @@
 {
- "about": "Ready-made activities and places for New look > An activity or place (Donny, 2026-11-09: a semi-automated way to make clips like Eve working out in her spandex). Each fills in the form: the place's name, where she is and how ({does} in its clips), Klein's instruction (Show her <does>, <frame>. <setting> Keep <what her look keeps> exactly as in the picture; studio/pictures.place_prompt), and which full body it starts from (start: her usual full body, or one of her outfits' full bodies, the first whose name has one of the hint words). A scene has a setting around her that fades into black before the edges of the picture (a hard edge shows on the glass); without one she's on black with only what she uses. Its clips are offered in Plan & render for the place, next to the usual place pack: base (the loop she talks over), to (getting there from her full body), from (getting up again) and her quiet moments there. The wording follows what the clips have taught: no breathing words (they bring fog), nothing that pushes the camera in, every loop ends where it began, and what she holds is in the picture from start to end. The lounge (Dec 7, 2026) is a stage for her songs (Velvet Voice blues): framed from her knees up so her singing shows, no walk-on clips yet (a song starts and ends with a fade), and its loops are her moments between songs.",
+ "about": "Ready-made activities and places for New look > An activity or place (Donny, 2026-11-09: a semi-automated way to make clips like Eve working out in her spandex). Each fills in the form: the place's name, where she is and how ({does} in its clips), Klein's instruction (Show her <does>, <frame>. <setting> Keep <what her look keeps> exactly as in the picture; studio/pictures.place_prompt), and which full body it starts from (start: her usual full body, or one of her outfits' full bodies, the first whose name has one of the hint words). A scene has a setting around her that fades into black before the edges of the picture (a hard edge shows on the glass); without one she's on black with only what she uses. Its clips are offered in Plan & render for the place, next to the usual place pack: base (the loop she talks over), to (getting there from her full body), from (getting up again) and her quiet moments there. The wording follows what the clips have taught: no breathing words (they bring fog), nothing that pushes the camera in, every loop ends where it began, and what she holds is in the picture from start to end. The lounge (Dec 7, 2026) is a stage for her songs (Velvet Voice blues): framed from her knees up so her singing shows, no walk-on clips yet (a song starts and ends with a fade), and its loops are her moments between songs. The porch (Dec 15, 2026) is Aloy's own place and the first that fills the whole glass (fullFrame): its pictures were made outside the form, an empty porch from Donny's own photo of the valley and the house's stone, then her added to it, so their edges are not faded to black.",
  "presets": [
   {
    "id": "patio",
@@ -542,6 +542,142 @@
    ],
    "frame": "from her knees up, her face clear and softly lit",
    "setting": "Behind her a dim, smoky blues lounge: warm amber spotlights cutting down through soft haze, a few glowing glass globe lamps, and candlelit tables far back in the shadows. A warm golden spotlight falls on her from above, and everything fades smoothly into pure black before the edges of the picture, so that only black touches the edges."
+  },
+  {
+   "id": "porch",
+   "title": "On the porch steps at dusk (the whole glass)",
+   "name": "porch",
+   "start": "full",
+   "scene": true,
+   "fullFrame": true,
+   "does": "sitting on the middle step of the wooden porch steps, her feet together on the bottom step, turned three-quarters toward the viewer, a striped wool blanket over her knees and both hands resting on it, looking at the viewer with a calm, small smile",
+   "clips": [
+    {
+     "key": "base",
+     "text": "She stays where she is, {does}, blinking naturally, her head moving only very slightly, the lantern flame flickering faintly beside her, the porch, the mountains and the sky still."
+    },
+    {
+     "key": "light",
+     "seconds": 10,
+     "text": "She stays where she is, {does}, then turns her head to look over her shoulder at the sunset behind her and watches the light for a long quiet moment, and turns back to the viewer with a small content smile."
+    },
+    {
+     "key": "blanket",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, smooths the blanket over her knees and tucks it in at one side with both hands, then rests her hands on it again."
+    },
+    {
+     "key": "lean",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, leans forward a little with her elbows on her knees and her chin on one hand, looking at the viewer with a warm smile, then sits back up and rests both hands on the blanket again."
+    },
+    {
+     "key": "listen2",
+     "text": "She stays where she is, {does}, tilts her head as if she hears something far off in the valley, listens a moment with her eyes to one side, then relaxes and looks back at the viewer."
+    },
+    {
+     "key": "to",
+     "seconds": 10,
+     "text": "Starting from standing on black, the wooden porch steps, the stone wall with its glowing lantern, the desert and the sunset sky fade in around her as she sits down on the middle step and spreads a striped wool blanket over her knees, and she ends {does}."
+    },
+    {
+     "key": "from",
+     "seconds": 10,
+     "text": "She lifts the blanket from her knees, lays it on the step beside her and stands up, and the porch, the stone wall, the lantern, the desert and the sky dim and darken little by little until only black is left around her, standing with her arms at her sides."
+    }
+   ],
+   "frame": "her whole figure and the porch steps in frame",
+   "setting": "The whole picture is the place, lit to its edges: the low wooden porch and its three wide steps of a small house built of rounded river stones, a warm lantern glowing on the stone wall beside her, and behind her the desert valley, the far mountains and an orange sunset sky at dusk."
+  },
+  {
+   "id": "porchchair",
+   "title": "In the porch chair with coffee, at dusk (the whole glass)",
+   "name": "porchchair",
+   "start": "full",
+   "scene": true,
+   "fullFrame": true,
+   "does": "sitting in a wooden Adirondack chair on the porch, her back against its slatted back and her legs crossed, a mug of coffee held in both hands in her lap, a striped wool blanket tucked beside her, turned toward the viewer with a calm, small smile, a pair of binoculars hanging by its strap on the timber post behind her",
+   "clips": [
+    {
+     "key": "base",
+     "text": "She stays where she is, {does}, blinking naturally, her head moving only very slightly, a little steam rising from the mug, the porch, the mountains and the sky still."
+    },
+    {
+     "key": "sip",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, lifts the mug to her lips and takes a slow sip, looking at the viewer over the rim, then lowers it to her lap again with a small content smile."
+    },
+    {
+     "key": "offer",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, holds the mug out toward the viewer with a warm, inviting smile and raised eyebrows, as if offering it, holds it there a moment, then draws it back and rests it in her lap again."
+    },
+    {
+     "key": "lookout",
+     "seconds": 10,
+     "text": "She stays where she is, {does}, turns her head to look out over the valley toward the mountains and watches for a long quiet moment, then turns back to the viewer."
+    },
+    {
+     "key": "to",
+     "seconds": 10,
+     "text": "Starting from standing on black, the wooden porch, an Adirondack chair, the stone wall with its glowing lantern, the desert and the sunset sky fade in around her as she sits down in the chair and takes up a mug of coffee, and she ends {does}."
+    },
+    {
+     "key": "from",
+     "seconds": 10,
+     "text": "She sets the mug down on the armrest and stands up from the chair, and the porch, the chair, the stone wall, the lantern, the desert and the sky dim and darken little by little until only black is left around her, standing with her arms at her sides."
+    }
+   ],
+   "frame": "her whole figure and the whole chair in frame",
+   "setting": "The whole picture is the place, lit to its edges: the wide plank floor of the wooden porch of a small house built of rounded river stones, a warm lantern glowing on the stone wall beside her, and behind her the desert valley, the far mountains and an orange sunset sky at dusk."
+  },
+  {
+   "id": "porchpost",
+   "title": "Standing on the porch by the post, binoculars at hand (the whole glass)",
+   "name": "porchpost",
+   "start": "full",
+   "scene": true,
+   "fullFrame": true,
+   "does": "standing on the porch boards a step from the timber post, her body turned side-on and her head turned to the viewer over her shoulder, both arms relaxed at her sides, with a calm, small smile, a pair of binoculars hanging by its strap on the post beside her",
+   "clips": [
+    {
+     "key": "base",
+     "text": "She stays where she is, {does}, blinking naturally, her head moving only very slightly, her weight easy on both feet."
+    },
+    {
+     "key": "binoculars",
+     "seconds": 12,
+     "hands": true,
+     "text": "She stays where she is, {does}, then turns to the post, lifts the binoculars off it with both hands, raises them to her eyes and looks out over the valley toward the mountains for a long moment, lowers them, turns her head to the viewer as if about to say something, with a small knowing smile, then hangs the binoculars back on the post and lets her arms rest at her sides again."
+    },
+    {
+     "key": "scan",
+     "seconds": 10,
+     "text": "She stays where she is, {does}, then turns her head away to look out over the valley and slowly follows the line of the mountains from one side to the other, her eyes narrowing a little, and turns back to the viewer over her shoulder."
+    },
+    {
+     "key": "shade",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, raises one hand to shade her eyes against the last sunlight and looks out toward the mountains, then lowers her hand to her side and looks back at the viewer."
+    },
+    {
+     "key": "to",
+     "seconds": 10,
+     "text": "Starting from standing on black, the wooden porch, the stone wall with its glowing lantern, the timber post with the binoculars, the empty chair, the desert and the sunset sky fade in around her as she turns side-on, and she ends {does}."
+    },
+    {
+     "key": "from",
+     "seconds": 10,
+     "text": "She turns to face the viewer, and the porch, the stone wall, the lantern, the post, the chair, the desert and the sky dim and darken little by little until only black is left around her, standing with her arms at her sides."
+    }
+   ],
+   "frame": "her whole figure in frame",
+   "setting": "The whole picture is the place, lit to its edges: the wide plank floor of the wooden porch of a small house built of rounded river stones, a warm lantern glowing on the stone wall beside her, and behind her the desert valley, the far mountains and an orange sunset sky at dusk."
   }
  ]
 }

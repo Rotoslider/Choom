@@ -363,7 +363,7 @@ def place_clothes(alive, closet):
         look = c.get("from", "")
         if "@" in look and look == c.get("to") and "talk" in c.get("moods", []):
             place, o = look.split("@", 1)
-            if place not in FRAMES and place not in SEATS and place != "gone":
+            if place not in FRAMES and place not in SEATS and place != "gone" and not o.startswith("sky"):  # a sky is not clothes
                 found.setdefault(o, set()).add(place)
     looks = closet.get("placeClothes", {})
     return {o: {"tags": looks.get(o, {}).get("tags") or name_words(o), "wearing": looks.get(o, {}).get("wearing", ""),
@@ -384,7 +384,20 @@ def places(alive, closet):
     """{place: where she is and how}: her places (sitting by her campfire) that the glass can take her
     to, a clip there to get her there (to_campfire) built. From closet.json's "places"."""
     reachable = {c.get("to") for c in alive.get("clips", []) if c.get("moods") == ["go"]}
+    # A place that fills the whole glass (Aloy's porch) has no clip that takes her there: she arrives with a
+    # cut at one of its spots (closet.json "worlds": {"porch": ["porch", "porchchair", "porchpost"]}), so it's
+    # there once one of them has its loop built.
+    for world in closet.get("worlds", {}):
+        if world_loops(alive, closet, world):
+            reachable.add(world)
     return {p: does for p, does in closet.get("places", {}).items() if p in reachable}
+
+
+def world_loops(alive, closet, world):
+    """The loops of a whole-glass place's spots, under its own sky: what the glass is sent when she asks to go."""
+    spots = closet.get("worlds", {}).get(world, [])
+    return [c["source"] for c in alive.get("clips", []) if c.get("from") == c.get("to") and c.get("from") in spots
+            and "talk" in (c.get("moods") or []) and not c.get("bad")]
 
 
 def moves(cid, alive, closet):
@@ -410,6 +423,9 @@ def moves(cid, alive, closet):
         askable = "pose" in c.get("moods", []) or c.get("from", "").split("@")[0] == "full" or word in MOVE_WORDS
         for w in ([word] if askable and word else []) + list(extra.get(Path(src).stem, [])):
             out.setdefault(w, []).append(src)
+    for world in closet.get("worlds", {}):
+        if world in spots and world not in out:
+            out[world] = world_loops(alive, closet, world)
     return out
 
 

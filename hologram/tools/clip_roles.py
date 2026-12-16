@@ -183,6 +183,9 @@ KINDS = {
 CHANGE = re.compile(r"([a-z0-9]*?)change_([a-z0-9]+)(?:_[a-z0-9]+)?")
 
 
+WALK = re.compile(r"([a-z0-9]+)_walk_([a-z0-9]+)(?:_[a-z0-9]+)?")
+
+
 def clip_role(cid, src, home=None):
     """(moods, pose it starts in, pose it ends in) from the clip's name, <choom>_[<outfit>-]<action>.
     Clips in other clothes (evening-relaxed, cold-relaxed_glance, dayspandex-full_sway, night-sleep)
@@ -208,6 +211,11 @@ def clip_role(cid, src, home=None):
     if place in spots and not outfit:
         # Getting there and back: to_campfire sits her down from her full body, from_campfire gets her up.
         return ["go"], spots[place] if kind == "to" else place, place if kind == "to" else spots[place]
+    walk = WALK.fullmatch(action)
+    if walk and walk.group(1) in spots and walk.group(2) in spots:
+        # From one spot of a place to another (Aloy's porch, Dec 2026: up from the chair and over to the post),
+        # under the same sky: aloy_[skyday-]porchchair_walk_porchpost. Never played by chance (living.js spotMove).
+        return ["spot"], *(f"{pose}@{outfit}" if outfit else pose for pose in walk.group(1, 2))
     stem = re.sub(r"\d+$", "", action.split("_")[0])
     if stem in spots or stem.removesuffix("listen") in spots:
         # Her loop there (campfire: she can talk in it), listening there, and quiet moments there; in
