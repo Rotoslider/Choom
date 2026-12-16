@@ -73,6 +73,7 @@ def env():
 def steps(proj):
     """The build's tool runs, in order: (name, command, what its process's command line contains)."""
     sources = [str(CLIPS / f"{n}.mp4") for n in proj.sequence]
+    proj.write_prefs()  # make_alive.py reads which looks get a steady background from it: a new one must be in there first
     return [("masks", [str(WAN2GP_PYTHON), str(TOOLS / "make_alive_masks.py"), proj.id, *sources], "make_alive_masks.py"),
             ("reliefs", [str(FORGE_PYTHON), str(TOOLS / "make_alive.py"), proj.id, "--home", home_of(proj),
                          *([] if CFG.get("keep_depth") else ["--drop-depth"]), *sources], "make_alive.py")]

@@ -720,28 +720,28 @@
    "start": "full",
    "scene": true,
    "fullFrame": true,
-   "does": "standing on the porch boards a step in front of the wooden rail, beside the end of the bench, her body turned a little aside and her face to the viewer, both arms relaxed at her sides, with a calm, small smile",
+   "does": "standing quite still on the porch boards just in front of the wooden rail, beside the end of the bench, her feet together and her legs straight, her body turned a little aside and her face to the viewer, both arms relaxed at her sides, with a calm, small smile",
    "clips": [
     {
      "key": "base",
-     "text": "She stays where she is, {does}, blinking naturally, her head moving only very slightly, her weight easy on both feet."
+     "text": "She stands as still as in a portrait, {does}: her feet never lift from the boards and her legs do not move at all. Only her eyes blink, her chest rises and falls with her breathing and her head moves very slightly."
     },
     {
      "key": "peak",
      "seconds": 10,
-     "text": "She stays where she is, {does}, then turns her head away to look out at the mountain peak on the horizon and watches it for a long quiet moment, and turns back to the viewer with a small smile."
+     "text": "Her feet never lift from the boards and her legs do not move at all, {does}, then turns her head away to look out at the mountain peak on the horizon and watches it for a long quiet moment, and turns back to the viewer with a small smile."
     },
     {
      "key": "point",
      "seconds": 7,
      "hands": true,
-     "text": "She stays where she is, {does}, half turns and points with one arm out toward the mountain peak on the horizon, glancing back at the viewer as if showing it, then lowers her arm to her side and faces the viewer again."
+     "text": "Her feet never lift from the boards and her legs do not move at all, {does}, half turns and points with one arm out toward the mountain peak on the horizon, glancing back at the viewer as if showing it, then lowers her arm to her side and faces the viewer again."
     },
     {
      "key": "shade",
      "seconds": 7,
      "hands": true,
-     "text": "She stays where she is, {does}, raises one hand to shade her eyes and looks out toward the mountain peak, then lowers her hand to her side and looks back at the viewer."
+     "text": "Her feet never lift from the boards and her legs do not move at all, {does}, raises one hand to shade her eyes and looks out toward the mountain peak, then lowers her hand to her side and looks back at the viewer."
     }
    ],
    "frame": "her whole figure in frame",
