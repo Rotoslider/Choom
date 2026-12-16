@@ -1680,13 +1680,15 @@ function nextClip(p, after) {
         const others = spotsOf(p, worldOf(p, place)).filter((b) => b !== place && talkLoop(p, under(b)) >= 0);
         p.stay.spotSince = now;
         if (others.length) {
-          const walks = clips.map((c, k) => k).filter((k) => poseFrom(clips[k]) === pose && walksSpot(clips[k]) && others.some((b) => poseTo(clips[k]) === under(b)));
+          // the spot is picked first, so the spots without a walk (the steps, the north side) get their turn too
+          const to = under(others[Math.floor(Math.random() * others.length)]);
+          const walks = clips.map((c, k) => k).filter((k) => poseFrom(clips[k]) === pose && walksSpot(clips[k]) && poseTo(clips[k]) === to);
           if (walks.length) {
             const k = walks[Math.floor(Math.random() * walks.length)];
             (p.moments ||= new Set()).add(k);
             return k;
           }
-          return talkLoop(p, under(others[Math.floor(Math.random() * others.length)]));
+          return talkLoop(p, to);
         }
       }
     }

@@ -678,6 +678,74 @@
    ],
    "frame": "her whole figure in frame",
    "setting": "The whole picture is the place, lit to its edges: the wide plank floor of the wooden porch of a small house built of rounded river stones, a warm lantern glowing on the stone wall beside her, and behind her the desert valley, the far mountains and an orange sunset sky at dusk."
+  },
+  {
+   "id": "porchbench",
+   "title": "On the porch bench, north side, the peak behind her (the whole glass)",
+   "name": "porchbench",
+   "start": "full",
+   "scene": true,
+   "fullFrame": true,
+   "does": "sitting on the wooden bench on the porch, turned three-quarters toward the viewer, her back against the bench back and both feet flat on the boards, a mug of coffee held in both hands in her lap, looking at the viewer with a calm, small smile",
+   "clips": [
+    {
+     "key": "base",
+     "text": "She stays where she is, {does}, blinking naturally, her head moving only very slightly, the porch, the rail, the mountain peak and the sky still."
+    },
+    {
+     "key": "sip",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, lifts the mug to her lips and takes a slow sip, looking at the viewer over the rim, then lowers it to her lap again with a small content smile."
+    },
+    {
+     "key": "peak",
+     "seconds": 10,
+     "text": "She stays where she is, {does}, turns her head to look over her shoulder at the mountain peak on the horizon behind her and watches it for a long quiet moment, then turns back to the viewer with a small content smile."
+    },
+    {
+     "key": "offer",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, holds the mug out toward the viewer with a warm, inviting smile and raised eyebrows, as if offering it, holds it there a moment, then draws it back and rests it in her lap again."
+    }
+   ],
+   "frame": "her whole figure and the bench in frame",
+   "setting": "The whole picture is the place, lit to its edges: the plank floor of the wooden porch at the north end of a small house built of rounded river stones, a warm lantern glowing on the stone wall, a wooden rail and a wooden bench, and behind her the desert valley, a pointed mountain peak on the far horizon and an orange sunset sky at dusk."
+  },
+  {
+   "id": "porchrail",
+   "title": "Standing by the north rail, the peak beside her (the whole glass)",
+   "name": "porchrail",
+   "start": "full",
+   "scene": true,
+   "fullFrame": true,
+   "does": "standing on the porch boards a step in front of the wooden rail, beside the end of the bench, her body turned a little aside and her face to the viewer, both arms relaxed at her sides, with a calm, small smile",
+   "clips": [
+    {
+     "key": "base",
+     "text": "She stays where she is, {does}, blinking naturally, her head moving only very slightly, her weight easy on both feet."
+    },
+    {
+     "key": "peak",
+     "seconds": 10,
+     "text": "She stays where she is, {does}, then turns her head away to look out at the mountain peak on the horizon and watches it for a long quiet moment, and turns back to the viewer with a small smile."
+    },
+    {
+     "key": "point",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, half turns and points with one arm out toward the mountain peak on the horizon, glancing back at the viewer as if showing it, then lowers her arm to her side and faces the viewer again."
+    },
+    {
+     "key": "shade",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, raises one hand to shade her eyes and looks out toward the mountain peak, then lowers her hand to her side and looks back at the viewer."
+    }
+   ],
+   "frame": "her whole figure in frame",
+   "setting": "The whole picture is the place, lit to its edges: the plank floor of the wooden porch at the north end of a small house built of rounded river stones, a warm lantern glowing on the stone wall, a wooden rail and a wooden bench, and behind her the desert valley, a pointed mountain peak on the far horizon and an orange sunset sky at dusk."
   }
  ]
 }
