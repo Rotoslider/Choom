@@ -379,7 +379,7 @@ def at_place(start, end):
     return any(pose.split("@")[0] not in POSES for pose in (start, end))
 
 
-def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90):
+def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90, walk=False):
     """A place that fills the whole glass (Aloy's porch, 2026-12-15; a look with fullFrame in her Studio project,
     listed as "steady" in prefs.json): everything that isn't her comes from the clip's first frame, colour and
     depth alike, so the porch, the house and the mountains can't float. The video model lets the whole view
@@ -394,6 +394,13 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
     counts as moving: without that limit the drift alone kept every edge in the picture "moving" and nothing
     was held (the first try). Where she is in the first frame, the background behind her comes from the frames
     in which she has moved away, if any.
+    walk: a walk from one spot of the place to another (the chair to the post). What she changes on her way
+    has to stay changed: the mug she sets down on the boards, the blanket she leaves on the chair. So a spot
+    she has been at stays live from her first moment there to her last, and after that it shows the clip's last
+    frame instead of its first. Everywhere else the background and the light go over from the first frame's
+    to the last frame's as she walks, so the walk ends on the picture the next loop starts on (held to the
+    first frame all the way, the shadows and the sky jumped at that cut). The camera follows a walk more than
+    it drifts in a loop, so more of a shift is set back.
     frames: list of bgr uint8, changed in place; depth: float32 stack, changed in place; who: bool stack."""
     h, w = frames[0].shape[:2]
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * reach + 1, 2 * reach + 1))
@@ -402,6 +409,7 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
     away = (cv2.dilate(who.any(axis=0).astype(np.uint8), around) == 0).astype(np.uint8) * 255  # never near her
     pts = cv2.goodFeaturesToTrack(gray0, 800, 0.01, 12, mask=away)
     who = who.copy()
+    set_back = None  # how the last frame was set back onto the first
     for i in range(1, len(frames)):
         if pts is None or len(pts) < 40:
             break
@@ -410,17 +418,22 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
         if good.sum() < 40:
             continue
         m, inl = cv2.estimateAffinePartial2D(to[good], pts[good], method=cv2.RANSAC, ransacReprojThreshold=1.5)
-        if m is None or inl.sum() < 30 or abs(np.hypot(m[0, 0], m[1, 0]) - 1) > 0.03 or np.abs(m[:, 2]).max() > 0.03 * w:
+        if m is None or inl.sum() < 30 or abs(np.hypot(m[0, 0], m[1, 0]) - 1) > 0.03 or np.abs(m[:, 2]).max() > (0.08 if walk else 0.03) * w:
             continue  # not a drift (a cut, or too little to go by): this frame stays as rendered
         frames[i] = cv2.warpAffine(frames[i], m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         depth[i] = cv2.warpAffine(depth[i], m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         who[i] = cv2.warpAffine(who[i].astype(np.uint8), m, (w, h), flags=cv2.INTER_NEAREST) > 0
+        if i == len(frames) - 1:
+            set_back = m
     first = frames[0].astype(np.float32)
     # The light evened out to the first frame's. The video model lets a lamp flare and the whole view brighten
     # for a second; with the background held, that showed only in the patch kept around her, like a second
     # porch light switched on behind her (Donny, the night steps, 2026-12-15), and it made the ground by her
     # feet count as moving. Measured on the background only, broad and smooth, so nothing she does changes it.
     sw, sh = max(w // 4, 8), max(h // 4, 8)
+    across = np.linspace(0.0, 1.0, len(frames))
+    across = across * across * (3 - 2 * across)  # how far a walk has come, eased at both ends
+    gains = []
     small0 = cv2.resize(first, (sw, sh), interpolation=cv2.INTER_AREA)
     for i in range(1, len(frames)):
         bg = cv2.resize((cv2.dilate(who[i].astype(np.uint8), kernel) == 0).astype(np.float32), (sw, sh),
@@ -431,7 +444,12 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
         b = cv2.GaussianBlur(cur * bg[..., None], (0, 0), 14)
         whole = (small0 * bg[..., None]).sum(axis=(0, 1)) / np.maximum((cur * bg[..., None]).sum(axis=(0, 1)), 1.0)
         gain = np.where(wgt[..., None] > 0.05, (a + 2.0) / (b + 2.0), whole[None, None, :])
-        gain = cv2.resize(np.clip(gain, 0.6, 1.6).astype(np.float32), (w, h), interpolation=cv2.INTER_LINEAR)
+        gains.append(np.clip(gain, 0.6, 1.6).astype(np.float32))
+    for i in range(1, len(frames)):
+        gain = gains[i - 1]
+        if walk:  # a walk ends in its own last frame's light, so it meets the loop that follows it
+            gain = gain / gains[-1] ** across[i]
+        gain = cv2.resize(gain, (w, h), interpolation=cv2.INTER_LINEAR)
         frames[i] = np.clip(np.round(frames[i].astype(np.float32) * gain), 0, 255).astype(np.uint8)
     live = []
     for i, f in enumerate(frames):
@@ -451,10 +469,34 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
         idx = np.argwhere(hidden)
         back[idx[seen, 0], idx[seen, 1]] = fill[seen]
         back_d[idx[seen, 0], idx[seen, 1]] = fill_d[seen]
+    after = None
+    if walk:
+        n = len(frames)
+        ever = live.any(axis=0)
+        t0 = live.argmax(axis=0)
+        t1 = n - 1 - live[::-1].argmax(axis=0)
+        end, end_d = frames[-1].astype(np.float32), depth[-1].copy()
+        relit = cv2.resize(gains[-1], (w, h), interpolation=cv2.INTER_LINEAR)  # first frame's light over the last's
+        for i in range(n):
+            live[i] = ever & (t0 <= i) & (i <= t1)
+        after = t1  # past a spot's last live frame, the last frame's picture of it
     for i in range(len(frames)):
         a = cv2.GaussianBlur(live[i].astype(np.float32), (0, 0), soft)
-        frames[i] = np.round(frames[i] * a[..., None] + back * (1 - a[..., None])).astype(np.uint8)
-        depth[i] = depth[i] * a + back_d * (1 - a)
+        base, base_d = back, back_d
+        if after is not None:
+            late = cv2.GaussianBlur(np.where(ever, after < i, across[i]).astype(np.float32), (0, 0), soft)
+            base = back / relit ** across[i] * (1 - late[..., None]) + end * late[..., None]
+            base_d = back_d * (1 - late) + end_d * late
+        frames[i] = np.clip(np.round(frames[i] * a[..., None] + base * (1 - a[..., None])), 0, 255).astype(np.uint8)
+        depth[i] = depth[i] * a + base_d * (1 - a)
+    if walk and set_back is not None:
+        # ... and the view goes over to where the last frame was rendered, by the same easing: the few pixels
+        # the last frame was set back by would otherwise be a small jump of the whole porch at the cut
+        home = cv2.invertAffineTransform(set_back) - np.float32([[1, 0, 0], [0, 1, 0]])
+        for i in range(1, len(frames)):
+            m = (np.float32([[1, 0, 0], [0, 1, 0]]) + home * across[i]).astype(np.float32)
+            frames[i] = cv2.warpAffine(frames[i], m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+            depth[i] = cv2.warpAffine(depth[i], m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
 def joined(src):
@@ -606,10 +648,14 @@ def main():
     role = lambda src: clip_role(cid, src, home)
     prefs_file = folder / "prefs.json"
     steady_looks = set(json.loads(prefs_file.read_text()).get("steady", [])) if prefs_file.exists() else set()
+    worlds = json.loads(prefs_file.read_text()).get("worlds", {}) if prefs_file.exists() else {}
     # A clip that starts and ends at a place that fills the whole glass: its background is held still.
     # (Not a walk from one spot to another: what she leaves behind, a mug set down on the boards, isn't in its
     # first frame.)
-    steady = lambda src: role(src)[1] == role(src)[2] and role(src)[1] in steady_looks  # noqa: E731
+    world = lambda look: worlds.get(look.split("@")[0], look.split("@")[0])  # noqa: E731
+    walks = lambda src: role(src)[1] != role(src)[2]  # noqa: E731  (a walk between two spots of one place)
+    steady = lambda src: (role(src)[1] in steady_looks and role(src)[2] in steady_looks  # noqa: E731
+                          and world(role(src)[1]) == world(role(src)[2]))
     built_before = {c["source"]: c for c in old.get("clips", []) if "built" in c}
     model = None
 
@@ -753,7 +799,7 @@ def main():
     def unchanged(src):
         """Built before just as it would be now: its video and mouth track are kept."""
         before = built_before.get(Path(src).name)
-        expect = [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), stamp(src), main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + (["steady3"] if steady(src) else [])
+        expect = [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), stamp(src), main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk4" if walks(src) else "steady3")] if steady(src) else [])
         return bool(before and before.get("built") == expect and (folder / before["file"]).exists())
 
     # How many it encodes, first, so the Studio can show the build's progress (a line per clip follows).
@@ -789,7 +835,7 @@ def main():
         depth = circular_smooth(np.stack([np.clip((aligned(c, i) - lo) / max(hi - lo, 1e-6), 0, 1)
                                           for i in range(c["frames"])]).astype(np.float32))
         if c.get("who") is not None:
-            steady_background(frames, depth, np.stack([unpack(c["who"], i, w) for i in range(c["frames"])]))
+            steady_background(frames, depth, np.stack([unpack(c["who"], i, w) for i in range(c["frames"])]), walk=walks(src))
         part = out.with_suffix(".part")  # swapped in when done, so a running page never reads half a file
         enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h * 3}",
                                 "-r", f"{c['fps']:g}", "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "14",
@@ -811,7 +857,7 @@ def main():
         del frames, depth
         meta_clips.append({"file": out.name, "frames": c["frames"], "source": name,
                            "moods": moods, "from": start, "to": end, "talk": "talk" in moods,
-                           "built": [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), c["stamp"], main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + (["steady3"] if steady(src) else []),
+                           "built": [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), c["stamp"], main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk4" if walks(src) else "steady3")] if steady(src) else []),
                            "mouth": [[round(v, 5) for v in m] for m in mouths.tolist()], "track": TRACK})
         encoded += 1
         print(f"  wrote {out.name} ({out.stat().st_size / 1e6:.1f} MB), face found in {found}/{c['frames']} frames")
