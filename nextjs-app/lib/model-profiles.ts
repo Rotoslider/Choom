@@ -33,6 +33,18 @@ export const BUILTIN_LLM_PROFILES: LLMModelProfile[] = [
     toolExposure: 'skills',
   },
   {
+    // 2026-12-16: the girls' model is "deepseek/deepseek-v4.1-flash-1214". The V4 Flash profile above does
+    // not match that name (4.1 is not 4), so for weeks it ran on the app's general defaults (0.7 / 0.95)
+    // by accident. Donny's choice: DeepSeek's own stated defaults, 1.0 and 1.0, to try; move them back
+    // here if replies or tool calls go wonky. Only the sampling is set: the context window and the tool
+    // exposure stay as they were without a profile.
+    modelId: 'deepseek/deepseek-v4.1-flash',
+    label: 'DeepSeek V4.1 Flash',
+    builtIn: true,
+    temperature: 1.0,
+    topP: 1.0,
+  },
+  {
     modelId: 'moonshotai/kimi-k2.6',
     label: 'Kimi K2.6',
     builtIn: true,
