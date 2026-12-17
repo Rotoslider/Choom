@@ -451,9 +451,16 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
             gain = gain / gains[-1] ** across[i]
         gain = cv2.resize(gain, (w, h), interpolation=cv2.INTER_LINEAR)
         frames[i] = np.clip(np.round(frames[i].astype(np.float32) * gain), 0, 255).astype(np.uint8)
+    # "Moves against the first frame" allows for a shift of two pixels: a board edge, a rail or a bench slat
+    # that lands a pixel aside differs from the first frame as much as a real change does, so the boards and
+    # the rail around her kept switching between live and held, and with them their depth. Donny saw it as a
+    # jiggle centred on her whenever she lifted her mug, pointed or took the binoculars (2026-12-16).
+    tol = np.ones((5, 5), np.uint8)
+    top, bottom = cv2.dilate(frames[0], tol).astype(np.float32), cv2.erode(frames[0], tol).astype(np.float32)
     live = []
     for i, f in enumerate(frames):
-        gone = cv2.GaussianBlur(np.abs(f.astype(np.float32) - first).max(axis=2), (0, 0), 3) > moving
+        f32 = f.astype(np.float32)
+        gone = cv2.GaussianBlur(np.maximum(f32 - top, bottom - f32).clip(0).max(axis=2), (0, 0), 3) > moving
         gone &= cv2.dilate(who[i].astype(np.uint8), around) > 0
         live.append(cv2.dilate((who[i] | gone).astype(np.uint8), kernel) > 0)
     live = np.stack(live)
@@ -799,7 +806,7 @@ def main():
     def unchanged(src):
         """Built before just as it would be now: its video and mouth track are kept."""
         before = built_before.get(Path(src).name)
-        expect = [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), stamp(src), main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk4" if walks(src) else "steady3")] if steady(src) else [])
+        expect = [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), stamp(src), main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk5" if walks(src) else "steady4")] if steady(src) else [])
         return bool(before and before.get("built") == expect and (folder / before["file"]).exists())
 
     # How many it encodes, first, so the Studio can show the build's progress (a line per clip follows).
@@ -857,7 +864,7 @@ def main():
         del frames, depth
         meta_clips.append({"file": out.name, "frames": c["frames"], "source": name,
                            "moods": moods, "from": start, "to": end, "talk": "talk" in moods,
-                           "built": [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), c["stamp"], main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk4" if walks(src) else "steady3")] if steady(src) else []),
+                           "built": [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), c["stamp"], main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk5" if walks(src) else "steady4")] if steady(src) else []),
                            "mouth": [[round(v, 5) for v in m] for m in mouths.tolist()], "track": TRACK})
         encoded += 1
         print(f"  wrote {out.name} ({out.stat().st_size / 1e6:.1f} MB), face found in {found}/{c['frames']} frames")
