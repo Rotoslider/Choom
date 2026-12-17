@@ -50,3 +50,15 @@ test('text extraction no longer saves his message as a memory for "not the" or "
   expect(extractToolCallFromText('Got it.', 'Remember that the propane guy comes Tuesday.', tools)?.name).toBe('remember');
   expect(extractToolCallFromText('Got it.', 'Keep that in your memory: gate code changed.', tools)?.name).toBe('remember');
 });
+
+test('a web search is made only when she says she will search, never from a house note', () => {
+  const tools = new Set(['web_search']);
+  const note = '[Note from the house, not from Donny: he just sat back down at his desk after about 2 hours away.]';
+  expect(extractToolCallFromText('*I look up from the bed*\n\nThere you are.', note, tools)).toBeNull();
+  expect(extractToolCallFromText("Let me search for that.", note, tools)).toBeNull();
+  expect(extractToolCallFromText('*I look up from my book* Hi love.', 'I am back', tools)).toBeNull();
+  expect(extractToolCallFromText('That is a good query to end on.', 'Good night', tools)).toBeNull();
+  expect(extractToolCallFromText("Let me search for that.", 'best torque for M5 into aluminum', tools)?.name).toBe('web_search');
+  expect(extractToolCallFromText("I'll look that up.", 'when does the propane place close', tools)?.name).toBe('web_search');
+  expect(extractToolCallFromText('Searching the web now.', 'new Reolink firmware', tools)?.name).toBe('web_search');
+});

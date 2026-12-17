@@ -1163,9 +1163,14 @@ export function extractToolCallFromText(
     };
   }
 
-  // Web search
-  if (availableToolNames.has('web_search') &&
-    /(?:search|look\w* up|find\w* out|google|query)\w*\s+(?:the\s+web\s+)?(?:for\s+|about\s+)?/i.test(lower)) {
+  // Web search: only when she says she is going to search, and only for something he typed.
+  // The old test was any "search", "look up", "find out" or "query" anywhere in her reply, with his message
+  // as the query. Genesis's welcome "*I look up from the bed*" matched it, so the house note that woke her
+  // went to the web as a search and she then apologised for "a misfire again" (14 of the 20 searches made
+  // this way in the month to 2026-12-16 had a house note as the query). A note in square brackets is never
+  // a search query.
+  if (availableToolNames.has('web_search') && !/^\s*\[/.test(userMessage) &&
+    /(?:\b(?:let me|i'?ll|i will|i'?m going to|i am going to|i need to|i should|i can|allow me to)\s+(?:\w+\s+){0,2}?(?:search|google|look\w*\s+(?:that\s+|this\s+|it\s+|them\s+)?up|find\s+out|run\s+a\s+(?:search|query))\b|\bsearching\s+(?:the\s+web|online|for)\b|\blooking\s+(?:that|this|it|them)\s+up\b)/i.test(lower)) {
     return {
       id: `extracted_${Date.now()}`,
       name: 'web_search',
