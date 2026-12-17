@@ -450,6 +450,11 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
         if walk:  # a walk ends in its own last frame's light, so it meets the loop that follows it
             gain = gain / gains[-1] ** across[i]
         gain = cv2.resize(gain, (w, h), interpolation=cv2.INTER_LINEAR)
+        # ... but never on her: it is measured on the background, and at night that is near black, so it put
+        # a pale wash over her face whenever the dark behind her shifted (Donny: "pasty white", 2026-12-16).
+        # She keeps the colours she was rendered with; the porch in the patch around her is evened out.
+        her = cv2.GaussianBlur(cv2.dilate(who[i].astype(np.uint8), np.ones((5, 5), np.uint8)).astype(np.float32), (0, 0), 3)[..., None]
+        gain = gain * (1 - her) + her
         frames[i] = np.clip(np.round(frames[i].astype(np.float32) * gain), 0, 255).astype(np.uint8)
     # "Moves against the first frame" allows for a shift of two pixels: a board edge, a rail or a bench slat
     # that lands a pixel aside differs from the first frame as much as a real change does, so the boards and
@@ -457,12 +462,17 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
     # jiggle centred on her whenever she lifted her mug, pointed or took the binoculars (2026-12-16).
     tol = np.ones((5, 5), np.uint8)
     top, bottom = cv2.dilate(frames[0], tol).astype(np.float32), cv2.erode(frames[0], tol).astype(np.float32)
-    live = []
+    # Her depth is kept much closer to her outline than her colour is: the depth map is soft at her edge, so
+    # a wide live rim carried a band of the sky or the rail forward with her arm as it moved, a jiggle
+    # around the arm (Donny, the point at the rail and the binoculars at night, 2026-12-16).
+    rim = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    live, tight = [], []
     for i, f in enumerate(frames):
         f32 = f.astype(np.float32)
         gone = cv2.GaussianBlur(np.maximum(f32 - top, bottom - f32).clip(0).max(axis=2), (0, 0), 3) > moving
         gone &= cv2.dilate(who[i].astype(np.uint8), around) > 0
         live.append(cv2.dilate((who[i] | gone).astype(np.uint8), kernel) > 0)
+        tight.append(cv2.dilate((who[i] | gone).astype(np.uint8), rim) > 0)
     live = np.stack(live)
     back, back_d = first.copy(), depth[0].copy()
     hidden = live[0]
@@ -495,7 +505,8 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
             base = back / relit ** across[i] * (1 - late[..., None]) + end * late[..., None]
             base_d = back_d * (1 - late) + end_d * late
         frames[i] = np.clip(np.round(frames[i] * a[..., None] + base * (1 - a[..., None])), 0, 255).astype(np.uint8)
-        depth[i] = depth[i] * a + base_d * (1 - a)
+        ad = a if walk else cv2.GaussianBlur((tight[i] & live[i]).astype(np.float32), (0, 0), 2.0)
+        depth[i] = depth[i] * ad + base_d * (1 - ad)
     if walk and set_back is not None:
         # ... and the view goes over to where the last frame was rendered, by the same easing: the few pixels
         # the last frame was set back by would otherwise be a small jump of the whole porch at the cut
@@ -806,7 +817,7 @@ def main():
     def unchanged(src):
         """Built before just as it would be now: its video and mouth track are kept."""
         before = built_before.get(Path(src).name)
-        expect = [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), stamp(src), main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk5" if walks(src) else "steady4")] if steady(src) else [])
+        expect = [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), stamp(src), main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk6" if walks(src) else "steady5")] if steady(src) else [])
         return bool(before and before.get("built") == expect and (folder / before["file"]).exists())
 
     # How many it encodes, first, so the Studio can show the build's progress (a line per clip follows).
@@ -864,7 +875,7 @@ def main():
         del frames, depth
         meta_clips.append({"file": out.name, "frames": c["frames"], "source": name,
                            "moods": moods, "from": start, "to": end, "talk": "talk" in moods,
-                           "built": [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), c["stamp"], main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk5" if walks(src) else "steady4")] if steady(src) else []),
+                           "built": [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), c["stamp"], main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk6" if walks(src) else "steady5")] if steady(src) else []),
                            "mouth": [[round(v, 5) for v in m] for m in mouths.tolist()], "track": TRACK})
         encoded += 1
         print(f"  wrote {out.name} ({out.stat().st_size / 1e6:.1f} MB), face found in {found}/{c['frames']} frames")
