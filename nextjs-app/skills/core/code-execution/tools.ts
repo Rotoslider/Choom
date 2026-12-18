@@ -122,7 +122,7 @@ export const tools: ToolDefinition[] = [
         },
         max_hours: {
           type: 'number',
-          description: 'Stop it if it runs longer than this (default 12, max 12)',
+          description: 'Stop it if it runs longer than this (default 12, max 72: up to three days for a long watch or study)',
         },
       },
       required: ['project_folder', 'command'],

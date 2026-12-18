@@ -216,6 +216,18 @@ describe('ending', () => {
     await until(() => pgrep('sleep 7773') === '');
   });
 
+  it('a job may run up to three days; one that does not say stops at 12 hours', async () => {
+    const spec = (id: string) => JSON.parse(fs.readFileSync(path.join(process.env.CHOOM_BACKGROUND_JOBS_DIR!, id, 'job.json'), 'utf-8'));
+    const long = await start('sleep 7774', { maxHours: 500 });
+    if (!long.ok) throw new Error(long.error);
+    expect(spec(long.job.id).max_hours).toBe(72);
+    const plain = await start('sleep 7775');
+    if (!plain.ok) throw new Error(plain.error);
+    expect(spec(plain.job.id).max_hours).toBe(12);
+    for (const id of [long.job.id, plain.job.id]) jobs.stopJob('eve-id', id);
+    await until(() => pgrep('sleep 777[45]') === '');
+  });
+
   it("a runner that died without a result counts as lost, and she's told", async () => {
     const id = 'bj_0000dead';
     const dir = path.join(process.env.CHOOM_BACKGROUND_JOBS_DIR!, id);

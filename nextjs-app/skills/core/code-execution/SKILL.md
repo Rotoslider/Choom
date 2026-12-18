@@ -34,7 +34,7 @@ tools:
 - So don't wait for it: no `sleep`, no checking in a loop. Answer Donny now ("it's downloading, I'll tell you when it's done") and get on with things.
 - Don't add `nohup`, a trailing `&`, or your own `> file.log` redirection: the job is in the background already and keeps its own log (`<folder>/job_logs/<id>.log`).
 - `when_done` is a note to yourself for when it ends: what to check and who to tell.
-- Up to 3 jobs at once. Each is stopped after `max_hours` (12 at most).
+- Up to 3 jobs at once. Each is stopped after `max_hours`: 12 if you don't say, up to 72 (three days) if you ask for it.
 
 ## Important
 - `run_command` and `execute_code` timeout: default 330 s, max 600 s

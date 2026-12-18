@@ -39,7 +39,11 @@ import { scrubKnownSecrets } from '@/lib/secret-guard';
 import { turnsOpen } from '@/lib/turns-open';
 
 export const MAX_RUNNING_PER_CHOOM = 3;
-export const MAX_HOURS = 12;
+// A job may ask for up to three days (Donny, Dec 17: Genesis wanted to run something for days and come
+// back with the result); one that does not say is still stopped at 12 hours, so a forgotten job can't
+// run for three days by accident.
+export const MAX_HOURS = 72;
+export const DEFAULT_HOURS = 12;
 const LOG_TAIL_LINES = 20;
 const LOG_TAIL_BYTES = 8 * 1024;
 const SWEEP_MS = 20_000;
@@ -353,7 +357,7 @@ export async function startJob(input: StartInput, opts: { waitMs?: number; notif
 
   const id = `bj_${randomBytes(4).toString('hex')}`;
   const dir = path.join(jobsRoot(), id);
-  const hours = Math.min(MAX_HOURS, Math.max(1 / 3600, Number(input.maxHours) || MAX_HOURS));
+  const hours = Math.min(MAX_HOURS, Math.max(1 / 3600, Number(input.maxHours) || DEFAULT_HOURS));
   const logRel = path.join(input.projectFolder, 'job_logs', `${id}.log`);
   const spec: JobSpec = {
     id,
