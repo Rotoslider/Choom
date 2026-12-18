@@ -66,25 +66,47 @@ class GoogleClient {
     return this.token!;
   }
 
-  private async refreshAccessToken(): Promise<void> {
-    if (!this.token) await this.loadToken();
-
+  private async postRefresh(): Promise<Response> {
     const body = new URLSearchParams({
       client_id: this.token!.client_id,
       client_secret: this.token!.client_secret,
       refresh_token: this.token!.refresh_token,
       grant_type: 'refresh_token',
     });
-
-    const res = await fetch(TOKEN_ENDPOINT, {
+    return fetch(TOKEN_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
     });
+  }
+
+  private async refreshAccessToken(): Promise<void> {
+    if (!this.token) await this.loadToken();
+
+    let res = await this.postRefresh();
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Token refresh failed (${res.status}): ${errText}`);
+      // token.json is read once, so a re-authorization (after a Google password
+      // change, Dec 17) went unseen until the app restarted. When Google refuses,
+      // reread the file once and retry if it holds a different sign-in.
+      const heldRefreshToken = this.token!.refresh_token;
+      let newerSignIn = false;
+      try {
+        await this.loadToken();
+        newerSignIn = !!this.token!.refresh_token && this.token!.refresh_token !== heldRefreshToken;
+      } catch {
+        // file unreadable: report the original refusal below
+      }
+      if (!newerSignIn) {
+        throw new Error(`Token refresh failed (${res.status}): ${errText}`);
+      }
+      console.log('   🔑 Google refused the held token — token.json has a newer sign-in, retrying with it');
+      res = await this.postRefresh();
+      if (!res.ok) {
+        const retryText = await res.text();
+        throw new Error(`Token refresh failed (${res.status}): ${retryText}`);
+      }
     }
 
     const data = await res.json();

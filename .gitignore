@@ -19,7 +19,7 @@ node_modules/
 
 # Google OAuth credentials
 **/google_auth/credentials.json
-**/google_auth/token.json
+**/google_auth/token.json*
 
 # Bridge config (contains API keys, personal tasks, HA token)
 **/bridge-config.json
