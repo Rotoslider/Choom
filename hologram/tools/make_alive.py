@@ -534,7 +534,7 @@ def limb_floor(d, solid, margin=0.08):
     return np.where(solid, np.maximum(d, floor), d).astype(d.dtype)
 
 
-def layered_background(frames, depth, alpha, plate, plate_depth, keyed=None):
+def layered_background(frames, depth, alpha, plate, plate_depth, keyed=None, walk=False):
     """Aloy over her place in two layers (2026-12-17). The steady background above guessed, frame by frame,
     which pixels were her and which were the porch, and patched what it guessed wrong; Donny still saw the
     bench and the boards jiggle as she sipped, the shadow of where she had sat on the sky, a void where her
@@ -545,7 +545,10 @@ def layered_background(frames, depth, alpha, plate, plate_depth, keyed=None):
     The video model's few pixels of drift are set back first (as in steady_background), so she doesn't slide
     over the still porch; then colour and depth are hers over the plate's. Her colours stay as rendered.
     frames: list of bgr uint8, depth: float32 stack (0-1), both changed in place; alpha: uint8 stack;
-    keyed: uint8 stack or None, the part of alpha that isn't her (the binoculars' strap up to its hook)."""
+    keyed: uint8 stack or None, the part of alpha that isn't her (the binoculars' strap up to its hook);
+    walk: a walk from one spot to another, filmed from one still camera (Dec 18): her light is held to a line
+    from her first frame's to her last frame's, since she walks into or out of the lantern's light and her last
+    frame has to meet the next spot's first."""
     h, w = frames[0].shape[:2]
     alpha = alpha.copy()
     keyed = keyed.copy() if keyed is not None else None
@@ -588,7 +591,8 @@ def layered_background(frames, depth, alpha, plate, plate_depth, keyed=None):
     lum = np.array(lum)
     if np.isfinite(lum[0]) and np.isfinite(lum).sum() > len(lum) // 2:
         lum = np.where(np.isfinite(lum), lum, np.nanmedian(lum))
-        gain = np.clip(lum[0] / np.maximum(lum, 1.0), 0.85, 1.15)
+        target = np.linspace(lum[0], lum[-1], len(lum)) if walk else lum[0]
+        gain = np.clip(target / np.maximum(lum, 1.0), 0.85, 1.15)
         k = np.exp(-0.5 * (np.arange(-9, 10) / 3.0) ** 2); k /= k.sum()
         gain = np.convolve(np.pad(gain, 9, mode="edge"), k, mode="valid")
     else:
@@ -957,7 +961,9 @@ def main():
             line_up(c)
         depth = circular_smooth(np.stack([np.clip((aligned(c, i) - lo) / max(hi - lo, 1e-6), 0, 1)
                                           for i in range(c["frames"])]).astype(np.float32))
-        two = layers(src) if steady(src) and not walks(src) else None
+        # A walk in two layers too when it has its plate and matte (Dec 18: the porch walks re-rendered with a
+        # still camera from the post); older walks, filmed with a moving camera, keep the walk steadying below.
+        two = layers(src) if steady(src) else None
         if two:
             plate = cv2.imread(str(two[0]))
             two_npz = np.load(two[1])
@@ -970,7 +976,8 @@ def main():
             # onto this clip's depth scale, fitted where neither she nor her things are in the first frame
             off = cv2.erode((alpha[0] < 10).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
             fa, fb = np.polyfit(raw_plate[off][::7], depth[0][off][::7], 1)
-            alpha = layered_background(frames, depth, alpha, plate, np.clip(fa * raw_plate + fb, 0, 1).astype(np.float32), keyed)
+            alpha = layered_background(frames, depth, alpha, plate, np.clip(fa * raw_plate + fb, 0, 1).astype(np.float32), keyed,
+                                       walk=walks(src))
             # Her outline for the depth shaping and the cut-out panel: the place as the plate shows it (still)
             # and her as the matte has her. The per-frame cut-out of the video made the shaped depth of the
             # boards and the rail move a little from frame to frame, still plate or not.
