@@ -517,6 +517,68 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
             depth[i] = cv2.warpAffine(depth[i], m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
+def layered_background(frames, depth, alpha, plate, plate_depth):
+    """Aloy over her place in two layers (2026-12-17). The steady background above guessed, frame by frame,
+    which pixels were her and which were the porch, and patched what it guessed wrong; Donny still saw the
+    bench and the boards jiggle as she sipped, the shadow of where she had sat on the sky, a void where her
+    head had been ("patches on patches"). Here nothing of the place comes from the video at all:
+    plate: the spot picture with her erased (Klein), lined up with the clip's first frame, one per look;
+    plate_depth: its depth (Depth Anything, once) on the clip's depth scale;
+    alpha: her, and what she has in her hands, in every frame (MatAnyone; things she handles followed by SAM).
+    The video model's few pixels of drift are set back first (as in steady_background), so she doesn't slide
+    over the still porch; then colour and depth are hers over the plate's. Her colours stay as rendered.
+    frames: list of bgr uint8, depth: float32 stack (0-1), both changed in place; alpha: uint8 stack."""
+    h, w = frames[0].shape[:2]
+    alpha = alpha.copy()
+    gray0 = cv2.cvtColor(frames[0], cv2.COLOR_BGR2GRAY)
+    around = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (181, 181))
+    away = (cv2.dilate((alpha.max(axis=0) > 20).astype(np.uint8), around) == 0).astype(np.uint8) * 255
+    pts = cv2.goodFeaturesToTrack(gray0, 800, 0.01, 12, mask=away)
+    for i in range(1, len(frames)):
+        if pts is None or len(pts) < 40:
+            break
+        to, ok, _ = cv2.calcOpticalFlowPyrLK(gray0, cv2.cvtColor(frames[i], cv2.COLOR_BGR2GRAY), pts, None)
+        good = ok.ravel() == 1
+        if good.sum() < 40:
+            continue
+        m, inl = cv2.estimateAffinePartial2D(to[good], pts[good], method=cv2.RANSAC, ransacReprojThreshold=1.5)
+        if m is None or inl.sum() < 30 or abs(np.hypot(m[0, 0], m[1, 0]) - 1) > 0.03 or np.abs(m[:, 2]).max() > 0.05 * w:
+            continue
+        frames[i] = cv2.warpAffine(frames[i], m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        depth[i] = cv2.warpAffine(depth[i], m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        alpha[i] = cv2.warpAffine(alpha[i], m, (w, h), flags=cv2.INTER_LINEAR)
+    plate = plate.astype(np.float32)
+    # Her light held to her first frame's. The video model lets the light on her swell and fade (her whole body
+    # 15% brighter mid-clip in the night bench takes, 2026-12-17: Donny saw her face whiten "at times"). Measured
+    # on her body below the head (a turned head or a raised mug changes the head's own brightness), smoothed
+    # over time so it can't flicker, and kept within 15%; it only touches her.
+    lum = []
+    for i in range(len(frames)):
+        solid = alpha[i] > 230
+        rows = np.where(solid.any(axis=1))[0]
+        if len(rows) < 20:
+            lum.append(np.nan); continue
+        body = solid.copy()
+        body[:rows[0] + int(0.12 * (rows[-1] - rows[0]))] = False
+        lum.append(float(cv2.cvtColor(frames[i], cv2.COLOR_BGR2GRAY)[body].mean()) if body.any() else np.nan)
+    lum = np.array(lum)
+    if np.isfinite(lum[0]) and np.isfinite(lum).sum() > len(lum) // 2:
+        lum = np.where(np.isfinite(lum), lum, np.nanmedian(lum))
+        gain = np.clip(lum[0] / np.maximum(lum, 1.0), 0.85, 1.15)
+        k = np.exp(-0.5 * (np.arange(-9, 10) / 3.0) ** 2); k /= k.sum()
+        gain = np.convolve(np.pad(gain, 9, mode="edge"), k, mode="valid")
+    else:
+        gain = np.ones(len(frames))
+    for i in range(len(frames)):
+        a = alpha[i].astype(np.float32)[..., None] / 255.0
+        frames[i] = np.clip(np.round(frames[i].astype(np.float32) * gain[i] * a + plate * (1 - a)), 0, 255).astype(np.uint8)
+        # her depth only where she is solid: the soft rim of her matte takes the plate's (no band of her
+        # depth pulled out into the sky around her)
+        ad = cv2.GaussianBlur(np.clip((a[..., 0] - 0.35) / 0.4, 0, 1), (0, 0), 1.0)
+        depth[i] = depth[i] * ad + plate_depth * (1 - ad)
+    return alpha  # set back with the frames
+
+
 def joined(src):
     """Whether a clip is in an outfit (its name has an outfit prefix: evening-relaxed)."""
     return "-" in Path(src).stem.split("_", 1)[-1]
@@ -677,6 +739,14 @@ def main():
     built_before = {c["source"]: c for c in old.get("clips", []) if "built" in c}
     model = None
 
+    def depth_model():
+        nonlocal model
+        if model is None:
+            model = DepthAnythingV2(encoder="vitl", features=256, out_channels=[256, 512, 1024, 1024])
+            model.load_state_dict(torch.load(WEIGHTS, map_location="cpu"))
+            model = model.to("cuda").eval()
+        return model
+
     def files(src):
         stem = Path(src).stem
         return folder / f"alive_masks_{stem}.npz", folder / f"alive_depth_{stem}.npy"
@@ -697,6 +767,16 @@ def main():
             was = (built_before.get(Path(src).name) or {}).get("built") or []
             depth = was[4][1] if len(was) > 4 and isinstance(was[4], list) and len(was[4]) == 3 else 0
         return [round(Path(src).stat().st_mtime), depth, round(cut_file.stat().st_mtime) if cut_file.exists() else 0]
+
+    def layers(src):
+        """Her place in two layers for this clip, if made (tools/make_alive_layers.py): the empty plate and her matte."""
+        stem = Path(src).stem
+        plate, matte = folder / f"alive_plate_{stem}.png", folder / f"alive_matte_{stem}.npz"
+        return (plate, matte) if plate.exists() and matte.exists() else None
+
+    def layer_tag(src):
+        two = layers(src)
+        return [["layered4", round(two[0].stat().st_mtime), round(two[1].stat().st_mtime)]] if two else []
 
     def prepare(src):
         """Her cut-out (bit-packed) and raw depth (read from disk as needed) for one clip; Depth
@@ -746,10 +826,7 @@ def main():
         fresh = depth_file.exists() and depth_file.stat().st_mtime >= Path(src).stat().st_mtime
         raw = np.load(depth_file, mmap_mode="r") if fresh else None
         if raw is None or raw.shape != (len(frames), h, w):
-            if model is None:
-                model = DepthAnythingV2(encoder="vitl", features=256, out_channels=[256, 512, 1024, 1024])
-                model.load_state_dict(torch.load(WEIGHTS, map_location="cpu"))
-                model = model.to("cuda").eval()
+            depth_model()
             with torch.autocast("cuda", dtype=torch.float16):  # half precision: 6x faster with the fused attention
                 save_npy(depth_file, np.stack([model.infer_image(f, input_size=1022) for f in frames]).astype(np.float16))
             raw = np.load(depth_file, mmap_mode="r")
@@ -817,7 +894,7 @@ def main():
     def unchanged(src):
         """Built before just as it would be now: its video and mouth track are kept."""
         before = built_before.get(Path(src).name)
-        expect = [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), stamp(src), main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk6" if walks(src) else "steady5")] if steady(src) else [])
+        expect = [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), stamp(src), main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk6" if walks(src) else "steady5")] if steady(src) else []) + layer_tag(src)
         return bool(before and before.get("built") == expect and (folder / before["file"]).exists())
 
     # How many it encodes, first, so the Studio can show the build's progress (a line per clip follows).
@@ -852,7 +929,24 @@ def main():
             line_up(c)
         depth = circular_smooth(np.stack([np.clip((aligned(c, i) - lo) / max(hi - lo, 1e-6), 0, 1)
                                           for i in range(c["frames"])]).astype(np.float32))
-        if c.get("who") is not None:
+        two = layers(src) if steady(src) and not walks(src) else None
+        if two:
+            plate = cv2.imread(str(two[0]))
+            alpha = np.load(two[1])["alpha"]
+            assert plate.shape[:2] == (h, w) and alpha.shape == (c["frames"], h, w), f"{two[0].name} / {two[1].name} don't fit {Path(src).name}"
+            nonlocal_model = depth_model()
+            with torch.autocast("cuda", dtype=torch.float16):
+                raw_plate = nonlocal_model.infer_image(plate, input_size=1022).astype(np.float32)
+            # onto this clip's depth scale, fitted where neither she nor her things are in the first frame
+            off = cv2.erode((alpha[0] < 10).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
+            fa, fb = np.polyfit(raw_plate[off][::7], depth[0][off][::7], 1)
+            alpha = layered_background(frames, depth, alpha, plate, np.clip(fa * raw_plate + fb, 0, 1).astype(np.float32))
+            # Her outline for the depth shaping and the cut-out panel: the place as the plate shows it (still)
+            # and her as the matte has her. The per-frame cut-out of the video made the shaped depth of the
+            # boards and the rail move a little from frame to frame, still plate or not.
+            lit_plate = cv2.GaussianBlur(plate.max(axis=2).astype(np.float32) / 255.0, (0, 0), 2.0) > BG_LUMA
+            c["packed"] = np.packbits(np.stack([lit_plate | (alpha[i] > 127) for i in range(c["frames"])]), axis=2)
+        elif c.get("who") is not None:
             steady_background(frames, depth, np.stack([unpack(c["who"], i, w) for i in range(c["frames"])]), walk=walks(src))
         part = out.with_suffix(".part")  # swapped in when done, so a running page never reads half a file
         enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h * 3}",
@@ -875,7 +969,7 @@ def main():
         del frames, depth
         meta_clips.append({"file": out.name, "frames": c["frames"], "source": name,
                            "moods": moods, "from": start, "to": end, "talk": "talk" in moods,
-                           "built": [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), c["stamp"], main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk6" if walks(src) else "steady5")] if steady(src) else []),
+                           "built": [BUILD, round(lo, 6), round(hi, 6), round(focus, 6), c["stamp"], main_stamp] + (["lit"] if particles(src) else []) + (["joined"] if joined(src) else []) + ([("steadywalk6" if walks(src) else "steady5")] if steady(src) else []) + layer_tag(src),
                            "mouth": [[round(v, 5) for v in m] for m in mouths.tolist()], "track": TRACK})
         encoded += 1
         print(f"  wrote {out.name} ({out.stat().st_size / 1e6:.1f} MB), face found in {found}/{c['frames']} frames")

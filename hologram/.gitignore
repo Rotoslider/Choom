@@ -19,6 +19,9 @@ portraits/*/mouth_check.jpg
 bodies/
 # Per-frame cut-outs for make_alive.py (intermediate; rebuilt by tools/make_alive_masks.py)
 portraits/*/alive_masks*.npz
+# Her place in two layers (tools/make_alive_layers.py): the empty spot pictures and her mattes, private like her clips
+portraits/*/alive_plate_*.png
+portraits/*/alive_matte_*.npz
 # Moving relief videos stay on the NUC (every rebuild re-encodes them all); alive.json is tracked
 portraits/*/alive_*.mp4
 portraits/*/alive_*.part
