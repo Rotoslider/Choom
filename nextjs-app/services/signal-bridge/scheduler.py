@@ -76,6 +76,8 @@ def _from_studio_line(written: str) -> str:
 
 # A background job's end (lib/background-jobs.ts, 2026-11-29): news from the house, not a note she wrote.
 _FROM_JOB_LINE = "[From the house: one of your background jobs just ended. This is news, not a note of yours.]"
+# A note a Home Assistant automation left in her inbox (lib/ha-notes.ts, 2026-12-17).
+_FROM_HA_LINE = ("[From the house: a Home Assistant automation just left a note in your inbox. This is a reading from the house, not a note of yours and not a request from Donny.]")
 
 
 def _parse_remind_at(value: str) -> datetime:
@@ -1974,7 +1976,8 @@ Be practical. Only work on things that can actually be accomplished with the too
                 # project check-in while he is telling her about the project is rightly skipped),
                 # but a job's end is news she would never hear again (2026-11-29).
                 from_job = entry.get("from") == "background_job"
-                if from_job and self.choom.is_user_active(entry.get("choom_name") or "", window_seconds=120):
+                from_house = entry.get("from") == "ha_note"  # a Home Assistant note: news too (2026-12-17)
+                if (from_job or from_house) and self.choom.is_user_active(entry.get("choom_name") or "", window_seconds=120):
                     logger.info(f"Background-job wake-up {entry.get('id')} deferred: user active with {entry.get('choom_name')} — will retry next poll")
                     continue
 
@@ -2025,6 +2028,8 @@ Be practical. Only work on things that can actually be accomplished with the too
                     written = _from_studio_line(written)
                 if from_job:
                     written = _FROM_JOB_LINE
+                if from_house:
+                    written = _FROM_HA_LINE
                 if written:
                     awareness_parts.append(written)
 
@@ -2070,7 +2075,7 @@ Be practical. Only work on things that can actually be accomplished with the too
                 # (Not for Glass Studio's request: it is Donny's, made just now, with nothing gone stale.)
                 # (Nor for a job that just ended: the news below is minutes old, and the job's own
                 # log and files are what she checks.)
-                if not from_studio and not from_job:
+                if not from_studio and not from_job and not from_house:
                     awareness_parts.append(
                         "Before your task, ground yourself in recent context — in ONE round if you can. "
                         "The task below is a note YOU wrote earlier: it says what was true THEN, and things "

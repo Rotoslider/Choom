@@ -22,6 +22,9 @@ const TOOL_NAMES = new Set([
   'ha_fire_event',
   'ha_render_template',
   'ha_list_services',
+  'propose_automation',
+  'list_automation_proposals',
+  'withdraw_automation_proposal',
 ]);
 
 /**
@@ -833,6 +836,17 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
             delete serviceData.entity_id;
           }
 
+          // An automation a Choom proposed stays off until Donny turns it on (lib/ha-automation-proposals.ts).
+          {
+            const { refuseTurningOnProposals } = await import('@/lib/ha-automation-proposals');
+            const dataIds = serviceData?.entity_id;
+            const refusal = await refuseTurningOnProposals(domain, service, {
+              ...(target || {}),
+              entity_id: [target?.entity_id, dataIds as string | string[] | undefined].flat().filter((x): x is string => typeof x === 'string'),
+            }, entityId, ha);
+            if (refusal) return this.error(toolCall, refusal);
+          }
+
           // Specific entity_id-missing catch for entity-scoped services. Chooms often
           // forget to specify which entity to act on, sending {service, service_data,
           // domain} only. HA responds with a bare 400 which our generic diagnostic
@@ -1144,9 +1158,47 @@ export default class HomeAssistantHandler extends BaseSkillHandler {
           });
         }
 
+        case 'propose_automation':
+        case 'list_automation_proposals':
+        case 'withdraw_automation_proposal': {
+          // The Chooms propose, Donny turns on (lib/ha-automation-proposals.ts, 2026-12-17).
+          const { proposeAutomation, withdrawProposal, listProposals, ProposalError } = await import('@/lib/ha-automation-proposals');
+          const { default: prisma } = await import('@/lib/db');
+          const me = { id: ctx.choomId, name: ((ctx.choom as Record<string, unknown>)?.name as string) || 'A Choom' };
+          const deps = {
+            ha,
+            // Signal, through the bridge's notification queue: Donny's standing OK for proposals (2026-12-17).
+            tellDonny: async (choomId: string, text: string) => {
+              await prisma.notification.create({ data: { choomId, message: text, includeAudio: false } });
+            },
+          };
+          try {
+            if (toolCall.name === 'list_automation_proposals') {
+              const proposals = await listProposals(args.all_chooms === true ? null : me.id, deps);
+              return this.success(toolCall, { success: true, proposals, ...(proposals.length ? {} : { message: 'No proposals yet.' }) });
+            }
+            if (toolCall.name === 'withdraw_automation_proposal') {
+              const id = typeof args.id === 'string' ? args.id.trim() : '';
+              if (!id) return this.error(toolCall, 'id is required: list_automation_proposals shows yours.');
+              return this.success(toolCall, { success: true, message: await withdrawProposal(me, id, deps) });
+            }
+            const replaceId = typeof args.replace_id === 'string' && args.replace_id.trim() ? args.replace_id.trim() : undefined;
+            return this.success(toolCall, { success: true, ...(await proposeAutomation(me, args, deps, replaceId)) });
+          } catch (e) {
+            if (e instanceof ProposalError) return this.error(toolCall, e.message);
+            throw e;
+          }
+        }
+
         case 'ha_fire_event': {
           const eventType = args.event_type as string;
           if (!eventType) return this.error(toolCall, 'event_type is required');
+          // Notes in their inboxes come only from the house (lib/ha-notes.ts); sisters have leave_for_sister.
+          if (eventType === 'choom_note' || eventType === 'choom_proposal_parked_never_fired') {
+            return this.error(toolCall, eventType === 'choom_note'
+              ? 'choom_note is how Home Assistant automations leave notes in your inboxes, so it can only come from the house. To write to a sister, use leave_for_sister.'
+              : 'That event is reserved for automation proposals.');
+          }
           const eventData = args.event_data as Record<string, unknown> | undefined;
           const result = await ha.fireEvent(eventType, eventData);
           return this.success(toolCall, {

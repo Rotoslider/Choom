@@ -210,4 +210,44 @@ export const tools: ToolDefinition[] = [
       },
     },
   },
+  {
+    name: 'propose_automation',
+    description: 'Propose a Home Assistant automation: something the house watches or does on its own, while you are not awake. It is created in Home Assistant SWITCHED OFF, named "<your name>: <alias>", with your why in its description; Donny gets a Signal message, reads or edits it in Home Assistant and turns it on himself. You cannot turn it on or run it. To have it leave you or a sister a note, end its actions with {"event": "choom_note", "event_data": {"to": "<a name, several, or all>", "text": "...", "wake": true}}: the note lands in the inbox check_inbox reads, and wake=true also wakes her (at most once every 15 minutes). Pass replace_id to change one of yours that is still off. Write triggers, conditions and actions as JSON in Home Assistant\'s own automation format ("trigger": "state", "action": "light.turn_on"); check entity ids with ha_list_entities first.',
+    parameters: {
+      type: 'object',
+      properties: {
+        alias: { type: 'string', description: 'A short name for what it does, e.g. "Battery alarm note to my inbox"' },
+        why: { type: 'string', description: 'For Donny, in plain words: what it watches, what it does, and why it helps' },
+        triggers: {
+          type: 'array', items: { type: 'object' },
+          description: 'Home Assistant triggers, e.g. [{"trigger": "event", "event_type": "automation_triggered", "event_data": {"entity_id": "automation.bms_battery_offline"}}]',
+        },
+        conditions: { type: 'array', items: { type: 'object' }, description: 'Optional Home Assistant conditions' },
+        actions: {
+          type: 'array', items: { type: 'object' },
+          description: 'Home Assistant actions, e.g. [{"event": "choom_note", "event_data": {"to": "genesis", "text": "{{ trigger.event.data.name }} just fired", "wake": true, "from": "{{ this.attributes.friendly_name }}"}}]',
+        },
+        mode: { type: 'string', description: 'single (default), restart, queued or parallel' },
+        replace_id: { type: 'string', description: 'To change one of your proposals that is still off: its id' },
+      },
+      required: ['alias', 'why', 'triggers', 'actions'],
+    },
+  },
+  {
+    name: 'list_automation_proposals',
+    description: 'Your Home Assistant automation proposals: whether Donny has turned each one on, when it last ran, and any caution. all_chooms=true lists your sisters\' too.',
+    parameters: {
+      type: 'object',
+      properties: { all_chooms: { type: 'boolean', description: "Include your sisters' proposals" } },
+    },
+  },
+  {
+    name: 'withdraw_automation_proposal',
+    description: 'Delete one of your automation proposals that is still off. Once Donny has turned it on it is his: ask him instead.',
+    parameters: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'Its id, from list_automation_proposals' } },
+      required: ['id'],
+    },
+  },
 ];

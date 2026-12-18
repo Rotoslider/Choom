@@ -332,6 +332,39 @@ export class HomeAssistantService {
     return result;
   }
 
+
+  // ===========================================================================
+  // Automation configs (the Chooms' proposals, lib/ha-automation-proposals.ts, 2026-12-17)
+  // ===========================================================================
+
+  /** One automation's stored config (HA's config API), or null if there is none. */
+  async getAutomationConfig(id: string): Promise<Record<string, unknown> | null> {
+    try {
+      return await this.apiFetch<Record<string, unknown>>(`/api/config/automation/config/${encodeURIComponent(id)}`);
+    } catch (e) {
+      if (/HA API 404/.test((e as Error).message)) return null;
+      throw e;
+    }
+  }
+
+  /** Creates or replaces an automation's config; HA reloads its automations. */
+  async saveAutomationConfig(id: string, config: Record<string, unknown>): Promise<unknown> {
+    allStatesCacheRef = { data: [], expiresAt: 0 };
+    return this.apiFetch(`/api/config/automation/config/${encodeURIComponent(id)}`, { method: 'POST', body: JSON.stringify(config) });
+  }
+
+  async deleteAutomationConfig(id: string): Promise<unknown> {
+    allStatesCacheRef = { data: [], expiresAt: 0 };
+    return this.apiFetch(`/api/config/automation/config/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  /** The automation entity made from a config id, read fresh (no cache): null if HA has none. */
+  async automationByConfigId(id: string): Promise<{ entity_id: string; state: string; last_triggered?: string | null } | null> {
+    const all = await this.apiFetch<HAEntity[]>('/api/states');
+    const hit = all.find((e) => e.entity_id.startsWith('automation.') && (e.attributes as Record<string, unknown>)?.id === id);
+    return hit ? { entity_id: hit.entity_id, state: hit.state, last_triggered: (hit.attributes as Record<string, unknown>)?.last_triggered as string | null } : null;
+  }
+
   /**
    * Look up whether a given domain.service exists. Uses a short-lived per-process
    * cache of the services catalog. Returns the list of real services in that

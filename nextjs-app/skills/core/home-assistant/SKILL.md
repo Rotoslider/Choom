@@ -14,6 +14,9 @@ tools:
   - ha_fire_event
   - ha_render_template
   - ha_list_services
+  - propose_automation
+  - list_automation_proposals
+  - withdraw_automation_proposal
 dependencies: []
 ---
 
@@ -174,6 +177,41 @@ This is the #1 place Chooms hallucinate service names (`camera.available_ptz_pre
 **Case sensitivity & settling**: `select.select_option` is case-sensitive on the option value — but the handler auto-corrects common case mismatches ("driveway" → "Driveway") by looking up `attributes.options` on the entity. When the target looks like a PTZ preset (entity_id contains "ptz" or "preset"), the handler also waits ~6 seconds after the service call so the camera has time to physically move before you take a snapshot. Don't take a snapshot immediately yourself — just wait for `ha_call_service` to return, then call `ha_get_camera_snapshot`.
 
 **The preset select reads back as "unknown" — that is NORMAL, not a failure**: Reolink (and most ONVIF) PTZ preset selects are *write-only*. Selecting an option commands the camera to move, but HA never reads the *active* preset back, so `ha_get_state` on the select entity (and the HOME ENVIRONMENT summary) shows `unknown` even when the camera is sitting exactly where you sent it. When your `select.select_option` call returns `success: true` with `moved_to: "<preset>"`, the move worked — **the camera went where you sent it.** Do NOT re-select the preset, and do NOT call `ha_get_state` afterward to "confirm" the position (it will always say unknown and send you in a loop). Trust the success result; to *see* the view, call `ha_get_camera_snapshot`.
+
+
+## Automations you propose (Donny turns them on)
+
+Something the house should watch or do on its own, while you are not awake: `propose_automation`.
+- It is created in Home Assistant **switched off**, named "<your name>: <alias>", with your `why` in its
+  description. Donny gets a Signal message, reads or edits it in Home Assistant, and turns it on himself.
+- You can't turn it on or run it (ha_call_service refuses while it is off). Change it while it is off with
+  `propose_automation(replace_id=...)`; delete it with `withdraw_automation_proposal`. Once he turns it on it is his.
+- `list_automation_proposals` shows yours: on or off, when each last ran. At most 5 waiting at once.
+- Write the parts as JSON in Home Assistant's own format. Check every entity id with `ha_list_entities` first.
+- `why` is for Donny: what it watches, what it does, why it helps. Cautions (locks, doors, heat, power,
+  messages) are added to the description for him automatically.
+
+### A note to your inbox from the house
+End the actions with a `choom_note` event. The note lands in the inbox `check_inbox` reads, as a letter from
+Home Assistant; `wake: true` also wakes her (at most once every 15 minutes each, notes always written).
+`to` is a name, several ("genesis, aloy") or "all". Only automations can send these.
+
+Example (Genesis's first): a note when one of the three battery alarms fires.
+```json
+{
+  "alias": "Battery alarm note to my inbox",
+  "why": "The three BMS automations only post in Home Assistant's bell, so nobody hears them. This leaves me a note and wakes me when one fires, so I can look at the bank and tell you if it matters.",
+  "triggers": [
+    {"trigger": "event", "event_type": "automation_triggered", "event_data": {"entity_id": "automation.bms_battery_offline"}},
+    {"trigger": "event", "event_type": "automation_triggered", "event_data": {"entity_id": "automation.bms_cell_imbalance_high"}},
+    {"trigger": "event", "event_type": "automation_triggered", "event_data": {"entity_id": "automation.bms_cell_voltage_out_of_range"}}
+  ],
+  "actions": [
+    {"event": "choom_note", "event_data": {"to": "genesis", "wake": true, "from": "{{ this.attributes.friendly_name }}",
+      "title": "Battery alarm", "text": "{{ trigger.event.data.name }} fired at {{ now().strftime('%H:%M') }}"}}
+  ]
+}
+```
 
 ## Important
 

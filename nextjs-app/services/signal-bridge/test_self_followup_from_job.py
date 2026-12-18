@@ -50,6 +50,21 @@ class FromJob(unittest.TestCase):
             self.assertNotIn("ground yourself", prompt)
             self.assertIn("Your background job bj_1 finished.", prompt)
 
+    def test_a_home_assistant_note_waits_too_and_reads_as_the_house(self):
+        with tempfile.TemporaryDirectory() as root:
+            active = [True]
+            mgr = self._mgr(root, active)
+            self._seed(root, self._entry("sf_h1", **{"from": "ha_note", "prompt": "Home Assistant left a note in your inbox."}))
+            mgr._check_self_followups()
+            self.assertEqual(mgr.fired, [])
+            active[0] = False
+            mgr._check_self_followups()
+            self.assertEqual(len(mgr.fired), 1)
+            prompt = mgr.fired[0]
+            self.assertIn("[From the house: a Home Assistant automation just left a note in your inbox.", prompt)
+            self.assertNotIn("You wrote this note", prompt)
+            self.assertNotIn("ground yourself", prompt)
+
     def test_her_own_wake_ups_are_unchanged(self):
         with tempfile.TemporaryDirectory() as root:
             mgr = self._mgr(root, [True])
