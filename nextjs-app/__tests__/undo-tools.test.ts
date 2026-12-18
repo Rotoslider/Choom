@@ -171,15 +171,15 @@ describe('follow-ups: cancel all asks first, and a cancel can be undone', () => 
   });
 });
 
-describe('a reminder is made from text only when Donny asked for one', () => {
+describe('no reminder is ever made from her words', () => {
   const available = new Set(['create_reminder', 'get_reminders']);
   test('her mention of an old reminder makes nothing', () => {
     const said = "Go shut it down. I'll be under the blanket. And tomorrow night's the 22 — the reminder's already set for 9:45.";
     expect(extractToolCallFromText(said, "the show just ended.  I'll shut down the house and be right there", available)).toBeNull();
   });
-  test('his ask still does', () => {
+  test('nor does his ask: she makes the call herself (guessing removed 2026-12-18)', () => {
     const got = extractToolCallFromText("I'll remind you to flip the pump heater at 9:45 PM.", 'remind me to flip the pump heater at 9:45 pm', available);
-    expect(got?.name).toBe('create_reminder');
+    expect(got).toBeNull();
   });
 });
 

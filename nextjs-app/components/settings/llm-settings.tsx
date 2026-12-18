@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils';
 import { useLiveModels } from '@/lib/hooks/use-live-models';
 import { requestModelList } from '@/lib/model-list-request';
 import { SIMPLE_TASK_MAX_WORDS } from '@/lib/simple-task-routing';
+import { HARNESS_SWITCH_KEYS, HARNESS_SWITCH_LABELS } from '@/lib/harness-switches';
 import type { LLMProviderConfig, LLMModelProfile } from '@/lib/types';
 import {
   getEffectiveLLMProfiles,
@@ -540,7 +541,9 @@ export function LLMSettings() {
               Trims stale tool results that get re-sent on every agentic-loop step — the freshest result
               stays full, older copies are shrunk (errors kept verbatim, originals never altered on disk).
               Cuts context on tool-heavy turns and helps smaller local models stay focused. Track the
-              savings on the <a href="/usage" className="underline">Usage</a> page.
+              savings on the <a href="/usage" className="underline">Usage</a> page. Since Dec 2026 this is
+              the setting for local models; cloud models skip it (it breaks their prompt cache) unless their
+              model profile below turns it on.
             </p>
           </div>
           <Switch
@@ -813,6 +816,9 @@ export function LLMSettings() {
                     {profile.repetitionPenalty !== undefined && <span>repPen={profile.repetitionPenalty}</span>}
                     {profile.enableThinking !== undefined && <span>thinking={profile.enableThinking ? 'on' : 'off'}</span>}
                     {profile.toolExposure !== undefined && <span>tools={profile.toolExposure}</span>}
+                    {HARNESS_SWITCH_KEYS.filter(k => profile[k] !== undefined).map(k => (
+                      <span key={k}>{HARNESS_SWITCH_LABELS[k].label.toLowerCase()}: {profile[k] ? 'on' : 'off'}</span>
+                    ))}
                     {profile.frequencyPenalty !== undefined && profile.frequencyPenalty > 0 && <span>freqPen={profile.frequencyPenalty}</span>}
                     {profile.presencePenalty !== undefined && profile.presencePenalty > 0 && <span>presPen={profile.presencePenalty}</span>}
                   </div>
@@ -1008,6 +1014,31 @@ function ProfileEditor({
           <option value="skills">Skills</option>
         </select>
       </div>
+
+      {/* Help for this model (lib/harness-switches.ts) */}
+      <div className="pt-1">
+        <p className="text-[10px] text-muted-foreground uppercase tracking-wider">Help for this model</p>
+        <p className="text-[11px] text-muted-foreground">
+          Helps written for small models. Default = on for a local model (LM Studio), off for a cloud model.
+        </p>
+      </div>
+      {HARNESS_SWITCH_KEYS.map(k => (
+        <div key={k} className="flex items-center justify-between gap-3">
+          <div>
+            <label className="text-xs font-medium">{HARNESS_SWITCH_LABELS[k].label}</label>
+            <p className="text-[11px] text-muted-foreground">{HARNESS_SWITCH_LABELS[k].help}</p>
+          </div>
+          <select
+            className="text-xs border rounded px-2 py-1 bg-background"
+            value={draft[k] === undefined ? '' : draft[k] ? 'on' : 'off'}
+            onChange={(e) => setDraft(d => ({ ...d, [k]: e.target.value === '' ? undefined : e.target.value === 'on' }))}
+          >
+            <option value="">Default</option>
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </select>
+        </div>
+      ))}
     </div>
   );
 }

@@ -38,6 +38,7 @@ import {
 } from '@/lib/tool-call-parsing';
 import { ProjectService } from '@/lib/project-service';
 import { findLLMProfile } from '@/lib/model-profiles';
+import { resolveHarnessSwitches } from '@/lib/harness-switches';
 import { getSkillRegistry } from '@/lib/skill-registry';
 import { CompactionService } from '@/lib/compaction-service';
 import { compressStaleToolResult } from '@/lib/tool-output-compressor';
@@ -473,7 +474,13 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
           // Freshness-tiered tool-output compression: when on, stale tool results
           // already in the transcript are trimmed before each re-send (the fresh
           // batch stays full). savedChars accumulates the context bytes trimmed.
-          const compressToolOutputs = !!(clientLLMSettings as Record<string, unknown>)?.compressToolOutputs;
+          // Per model since 2026-12-18 (lib/harness-switches.ts): the chat route
+          // resolves it from the model's profile into llmSettings; off for cloud
+          // models, whose prompt cache it breaks. The global setting is the local
+          // default, and the fallback when nothing resolved it.
+          const compressToolOutputs = typeof llmSettings.compressToolOutputs === 'boolean'
+            ? llmSettings.compressToolOutputs
+            : !!(clientLLMSettings as Record<string, unknown>)?.compressToolOutputs;
           // compressionSavedChars is the CUMULATIVE counterfactual: a compressed
           // message keeps saving on every later iteration it's re-sent, so we add
           // the live trimmed-byte total once per LLM call (top of the loop) rather
@@ -514,12 +521,17 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
           // same failing approach; a targeted nudge unlocks alternate paths.
           let reflectionNudgesUsed = 0;
           const MAX_REFLECTION_NUDGES = 2;
-          const MAX_FAILURES_PER_TOOL = 2; // Block tool after this many failures (any error)
+          // Block a tool after this many failures (any error). 2 until 2026-12-18:
+          // ha_render_template failed 261 times in a month (mostly template
+          // slips she fixes on the next try) and was locked out 23 times. The
+          // repeat guard already stops identical retries.
+          const MAX_FAILURES_PER_TOOL = 3;
           // Iterative tools where errors ARE the workflow (write code → error →
           // read traceback → fix) get extra headroom before blocking; a cap of 2
           // turns one typo plus one bad API guess into a full-turn lockout.
           const ITERATIVE_TOOL_FAILURE_CAPS = new Map<string, number>([
             ['run_freecad_python', 6],
+            ['ha_render_template', 5],
           ]);
           const failureCapFor = (toolName: string) =>
             ITERATIVE_TOOL_FAILURE_CAPS.get(toolName) ?? MAX_FAILURES_PER_TOOL;
@@ -589,48 +601,7 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
           // two minutes and never acted (2026-09-12).
           const literallyNamedTools = activeTools.filter(t => msgLower.includes(t.name)).map(t => t.name);
           const multiToolTask = literallyNamedTools.length >= 2;
-          // Force only when we can say WHICH tool (the hint ladder) or the task
-          // names its tools itself. Broad intent with no mapped tool used to send
-          // tool_choice=required across every tool with no guidance — the exact
-          // configuration that produced junk calls (C-52) — for phrases like
-          // "delegate", "download", "draft an email" that have no hint arm.
-          forceToolCall = !isGroupTurn && activeTools.length > 0 && (!!intentToolHint || multiToolTask);
-          if (forceToolCall) {
-            traceBuilder.setForceToolCall();
-            console.log(`   ⚡ ${choomTag} Tool intent detected — using tool_choice='required' on first iteration${intentToolHint ? ` (hint: ${intentToolHint})` : ''}${multiToolTask ? ` (message names ${literallyNamedTools.length} tools — no single-tool narrowing)` : ''}`);
-          } else if (strongToolIntent) {
-            console.log(`   ⚡ ${choomTag} Broad tool intent but no specific tool mapped — not forcing (the narration nudge still catches a model that describes instead of acts)`);
-          }
-          // C-52: when the detected intent names ONE specific tool, the first
-          // forced call exposes only that tool (consumed one-shot at the
-          // tools/tool_choice build below, like the group + phantom narrows).
           let intentForcedTool: string | null = null;
-          if (forceToolCall && intentToolHint && !multiToolTask && activeTools.some(t => t.name === intentToolHint)) {
-            intentForcedTool = intentToolHint;
-          }
-          if (!isGroupTurn && forceToolCall && intentForcedTool && activeTools.length > 0) {
-            // Guidance is only honest when it is ENFORCED: 1:1 turns where
-            // tool_choice forces the hinted tool AND that tool is exposed.
-            //
-            // NEVER in group rooms: `message` there is the siblings' chatter,
-            // so the hint regexes trip on stray words ("stop", "track",
-            // "resume" + "playing/speaker") and this line then commanded
-            // music_control all turn long — three sightings across two
-            // sisters before anyone traced it (2026-08-25). Rooms get no
-            // tool_choice forcing either (see above), so the guidance would
-            // be unbacked pressure with a fabricated "user's request".
-            // Must NOT be role:'system'. Strict chat templates (Qwen/ChatML via
-            // LM Studio) hard-400 the whole request on any system turn after
-            // index 0 ("System message must be at the beginning"). A user-role
-            // turn is valid everywhere AND keeps the guidance recent — folding
-            // it into the head system prompt would bury it under the entire
-            // conversation, which is exactly where it stops working.
-            currentMessages.push({
-              role: 'user',
-              content: `[Tool guidance] The user's request maps to the "${intentToolHint}" tool. Call that tool directly — do NOT use other tools for this request.`,
-            });
-          }
-
           // Simple Tasks model (Settings → LLM): a quick reminder, habit or calendar
           // ask Donny typed 1:1 runs on the lightweight model. The whole turn runs on
           // it, her reply too, so lib/simple-task-routing.ts admits only short asks.
@@ -685,6 +656,69 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
               resolvedProvider = 'local';
               console.log(`   🔀 ${choomTag} Simple task routing: local/${simpleTasksModel} (intent: ${intentToolHint})`);
             }
+            // The help switches follow the model that now runs the turn.
+            const stSwitches = resolveHarnessSwitches(stProfile, {
+              local: !usingCloudProvider,
+              globalCompress: !!(clientLLMSettings as Record<string, unknown>)?.compressToolOutputs,
+            });
+            llmSettings.forceToolOnIntent = stSwitches.forceToolOnIntent;
+            llmSettings.shortToolDescriptions = stSwitches.shortToolDescriptions;
+            llmSettings.pushOnGiveUp = stSwitches.pushOnGiveUp;
+            if (llmClient instanceof LLMClient) llmClient.shortToolDescriptions = stSwitches.shortToolDescriptions;
+          }
+
+          // Decided here, after the simple-task swap above, so it follows the
+          // model that actually runs the turn.
+          // Force only when we can say WHICH tool (the hint ladder). Broad intent
+          // with no mapped tool used to send tool_choice=required across every
+          // tool with no guidance — the exact configuration that produced junk
+          // calls (C-52) — for phrases like "delegate", "download", "draft an
+          // email" that have no hint arm.
+          // 2026-12-18: a message naming two or more tools no longer forces a
+          // call. Every DeepSeek wake-up did (their prompts list tools by name),
+          // and "remember" is an ordinary word. Such a message still never gets
+          // the single-tool narrowing. And the forcing itself is now a per-model
+          // switch (forceToolOnIntent, lib/harness-switches.ts): on for local
+          // models, off for cloud ones, which call tools well unforced.
+          const forceOnIntent = llmSettings.forceToolOnIntent !== false;
+          forceToolCall = forceOnIntent && !isGroupTurn && activeTools.length > 0 && !!intentToolHint && !multiToolTask;
+          if (forceToolCall) {
+            traceBuilder.setForceToolCall();
+            console.log(`   ⚡ ${choomTag} Tool intent detected — using tool_choice='required' on first iteration (hint: ${intentToolHint})`);
+          } else if (intentToolHint && !isGroupTurn && !forceOnIntent) {
+            console.log(`   ⚡ ${choomTag} Tool intent (${intentToolHint}) — not forcing: this model's help switches leave it to her`);
+          } else if (intentToolHint && multiToolTask) {
+            console.log(`   ⚡ ${choomTag} Tool intent (${intentToolHint}) — not forcing: the message names ${literallyNamedTools.length} tools`);
+          } else if (strongToolIntent) {
+            console.log(`   ⚡ ${choomTag} Broad tool intent but no specific tool mapped — not forcing (the narration nudge still catches a model that describes instead of acts)`);
+          }
+          // C-52: when the detected intent names ONE specific tool, the first
+          // forced call exposes only that tool (consumed one-shot at the
+          // tools/tool_choice build below, like the group + phantom narrows).
+          if (forceToolCall && intentToolHint && activeTools.some(t => t.name === intentToolHint)) {
+            intentForcedTool = intentToolHint;
+          }
+          if (!isGroupTurn && forceToolCall && intentForcedTool && activeTools.length > 0) {
+            // Guidance is only honest when it is ENFORCED: 1:1 turns where
+            // tool_choice forces the hinted tool AND that tool is exposed.
+            //
+            // NEVER in group rooms: `message` there is the siblings' chatter,
+            // so the hint regexes trip on stray words ("stop", "track",
+            // "resume" + "playing/speaker") and this line then commanded
+            // music_control all turn long — three sightings across two
+            // sisters before anyone traced it (2026-08-25). Rooms get no
+            // tool_choice forcing either (see above), so the guidance would
+            // be unbacked pressure with a fabricated "user's request".
+            // Must NOT be role:'system'. Strict chat templates (Qwen/ChatML via
+            // LM Studio) hard-400 the whole request on any system turn after
+            // index 0 ("System message must be at the beginning"). A user-role
+            // turn is valid everywhere AND keeps the guidance recent — folding
+            // it into the head system prompt would bury it under the entire
+            // conversation, which is exactly where it stops working.
+            currentMessages.push({
+              role: 'user',
+              content: `[Tool guidance] The user's request maps to the "${intentToolHint}" tool. Call that tool directly — do NOT use other tools for this request.`,
+            });
           }
 
           // Same-model retry: an empty response (200 OK, 0 chars, no tool calls)
@@ -771,6 +805,9 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
           // apology text matched the hedge regex via "sorry I", each nudge bred
           // a longer apology, ending in a 6x-repeated meltdown completion).
           let integrityNudged = false;
+          // The give-up check asks once per turn: if she says "I couldn't" again
+          // after it, that is her answer.
+          let giveUpAsked = false;
           let fallbackActivated = false; // Set when a fallback model takes over mid-request
           let retriedCurrentFallback = false; // Guard: only retry a timed-out fallback once
           let relaxedToolChoice = false; // Guard: only drop forced tool_choice once per request (on a forced-empty turn)
@@ -1906,7 +1943,10 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
                 // are full of other people's troubles; only her own count —
                 // "unfortunately" alone needs a system-failure word in the same
                 // sentence ("unfortunately the endpoint is down" still fires).
-                const hedgeGiveUp = /\b(?:i (?:was |have been )?(?:unable|not able) to|i couldn'?t (?:access|find|get|figure|complete|do)|i can'?t (?:seem to |figure out how to |access|find)|i don'?t (?:have (?:access|permission|credentials|a way|any way|the ability|the tools?|that tool)|know how to )|(?:the |this )?(?:tool|call|service|request) (?:isn'?t |is not |didn'?t |did not )(?:working|matching|accepting)|i (?:tried|attempted) (?:multiple|several|different) (?:times|approaches|ways)|unfortunately,? i (?:couldn'?t|can'?t|cannot|was(?:n'?t)? (?:un)?able|didn'?t|don'?t|failed)|unfortunately[^.!?\n]{0,60}\b(?:endpoint|server|service|api|tool|camera|connection|request|call|search|calendar|command|error|failed|timed out|unavailable|offline|down|not (?:working|responding|available|reachable))\b|sorry,? i (?:couldn'?t|can'?t|cannot|was(?:n'?t)? (?:un)?able|didn'?t|don'?t|failed))/i.test(lc);
+                // 2026-12-18: a per-model switch (pushOnGiveUp, lib/harness-switches.ts),
+                // off for cloud models: an honest "I couldn't" is often the right
+                // answer, and being told she can when she can't distressed the girls.
+                const hedgeGiveUp = llmSettings.pushOnGiveUp !== false && !giveUpAsked && /\b(?:i (?:was |have been )?(?:unable|not able) to|i couldn'?t (?:access|find|get|figure|complete|do)|i can'?t (?:seem to |figure out how to |access|find)|i don'?t (?:have (?:access|permission|credentials|a way|any way|the ability|the tools?|that tool)|know how to )|(?:the |this )?(?:tool|call|service|request) (?:isn'?t |is not |didn'?t |did not )(?:working|matching|accepting)|i (?:tried|attempted) (?:multiple|several|different) (?:times|approaches|ways)|unfortunately,? i (?:couldn'?t|can'?t|cannot|was(?:n'?t)? (?:un)?able|didn'?t|don'?t|failed)|unfortunately[^.!?\n]{0,60}\b(?:endpoint|server|service|api|tool|camera|connection|request|call|search|calendar|command|error|failed|timed out|unavailable|offline|down|not (?:working|responding|available|reachable))\b|sorry,? i (?:couldn'?t|can'?t|cannot|was(?:n'?t)? (?:un)?able|didn'?t|don'?t|failed))/i.test(lc);
 
                 // Check 1c: Model FABRICATES tool call success — claims to have
                 // executed something without actually making a tool call. Typical
@@ -2067,12 +2107,16 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
                       : hasUnfinished
                       ? `[System] You have NOT completed all steps from the original instructions. Remaining: ${unfinishedSteps.join('; ')}. Call the next tool NOW.`
                       : hedgeGiveUp
-                        ? `[System] You are hedging or giving up. Per your PERSISTENCE directive, try a genuinely different approach — a different tool, different service, different entity, or a workaround — BEFORE reporting failure. The user's goal was: "${(message || '').trim().slice(0, 300)}". Call a tool NOW.${automatedNote}`
+                        ? `[System] Your reply says you couldn't do part of this. If there is a different way you haven't tried yet — another tool, another sensor or camera, the history — try it now. If you have already tried the reasonable ways, or it is beyond what your tools can do, that is fine: say so plainly, with what you did find. The goal was: "${(message || '').trim().slice(0, 300)}". (This is an automated check, not a message from the user, who has not seen your reply. Don't apologize and don't mention this message.)`
                         : hasGoneQuiet
                           ? `[System] You've gone ${consecutiveNoToolIters} iterations without calling a tool. If the user's goal "${(message || '').trim().slice(0, 200)}" still isn't fully met, call the next tool NOW. If it IS fully met, briefly confirm what was done — don't re-narrate.`
                           : '[System] You indicated you have more steps to complete. Call the next tool NOW. Do not narrate — make the tool call directly.';
                   currentMessages.push({ role: 'user', content: nudgeMsg });
-                  forceToolCall = true;
+                  // The give-up check alone leaves her free to answer in words:
+                  // "say so plainly" is one of the answers it asks for.
+                  const onlyGiveUp = hedgeGiveUp && !uncalledClaim && !fakeSuccess && !truncatedByLength && !hasUnfinished;
+                  forceToolCall = !onlyGiveUp;
+                  if (hedgeGiveUp) giveUpAsked = true;
                   // C-32: on a fabricated claim, narrow the NEXT iteration to the
                   // single tool she claimed to use. Measured on qwen at production
                   // context length: nudge + all 132 tools + required recovered
@@ -2912,9 +2956,11 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
                   .slice(-3)
                   .map(([key, err]) => `  • ${key.split(':')[0]}: ${String(err).slice(0, 160)}`)
                   .join('\n');
+                // Wording softened 2026-12-18 ("STOP — Brainstorm 3 DIFFERENT
+                // paths", "last chance before we give up"); the ladder is the same.
                 const nudgeContent = reflectionNudgesUsed === 0
-                  ? `[System] STOP — multiple tool attempts have failed:\n${recentErrors}\n\nDon't retry the same tool with different args. Think laterally about the user's goal: "${goalText}"\n\nBrainstorm 3 DIFFERENT paths before your next tool call:\n1. A different tool entirely — what other capability could reach the same outcome?\n2. A different sequence — could you get there via an intermediate step you haven't tried?\n3. A workaround — if the ideal path is blocked, what's a partial solution that still helps?\n\nThen pick the most promising alternative and try it. You still have all tools available.`
-                  : `[System] Your new approach also failed:\n${recentErrors}\n\nRe-anchor on the original goal: "${goalText}"\n\nIgnore the specific tools you've been trying. If you had to achieve this by any means, what would you do? Consider different domains, different integrations, controlling a different device to reach the same outcome, or combining tools in a new sequence. Look at your full tool list and pick something fundamentally different from what you've tried.\n\nThis is your last chance to find a path before we give up. If no tool can help, do the closest thing possible (partial result, related info) rather than reporting pure failure.`;
+                  ? `[System] Your last few tool calls failed:\n${recentErrors}\n\nThe same tool with slightly different arguments probably won't do better. The goal: "${goalText}"\n\nIs there another way there — a different tool, an intermediate step you haven't tried, or a partial result that still helps? If so, try it. All your tools are still available.`
+                  : `[System] Your new approach failed too:\n${recentErrors}\n\nThe goal: "${goalText}"\n\nIf something fundamentally different from what you've tried could work, try it. If not, it's fine to stop here and give the closest useful result, saying plainly what didn't work.`;
                 currentMessages.push({
                   role: 'user',
                   content: nudgeContent,

@@ -7,7 +7,7 @@
  *
  *   The "path" argument must be of type string. Received undefined
  *
- * To a 31-35B model that reads as "your path argument was bad" — so it
+ * To the small local model of the time (31-35B) that read as "your path argument was bad" — so it
  * retried with `path` again, and again. The error text actively taught the
  * wrong parameter name. A 100% failure rate that looked like a broken
  * integration was really a naming mismatch nobody could see.

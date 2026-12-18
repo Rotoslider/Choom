@@ -139,11 +139,21 @@ export class LLMClient {
   private endpoint: string;
   public settings: LLMSettings;
   private apiKey?: string;
+  // Short tool descriptions (slimToolDefinition) unless the model's help
+  // switches say otherwise (lib/harness-switches.ts). The chat route sets it
+  // once the model is final; a client built from settings that carry the
+  // resolved switch (fallbacks) reads it here.
+  public shortToolDescriptions: boolean;
 
   constructor(settings: LLMSettings, apiKey?: string) {
     this.endpoint = settings.endpoint;
     this.settings = settings;
     this.apiKey = apiKey;
+    this.shortToolDescriptions = settings.shortToolDescriptions !== false;
+  }
+
+  private toolFunction(t: ToolDefinition): Record<string, unknown> {
+    return this.shortToolDescriptions ? slimToolDefinition(t) : fullToolDefinition(t);
   }
 
   async *streamChat(
@@ -181,11 +191,11 @@ export class LLMClient {
     if (effort) body.reasoning_effort = effort;
 
     if (tools && tools.length > 0) {
-      // Slim down tool definitions: truncate descriptions and strip parameter
-      // descriptions to reduce token overhead for local models.
+      // Slim tool definitions for a small model (truncated descriptions, no
+      // optional-parameter docs); whole ones for a model that doesn't need it.
       body.tools = tools.map((t) => ({
         type: 'function' as const,
-        function: slimToolDefinition(t),
+        function: this.toolFunction(t),
       }));
       body.tool_choice = toolChoice || 'auto';
     }
@@ -277,7 +287,7 @@ export class LLMClient {
     if (tools && tools.length > 0) {
       body.tools = tools.map((t) => ({
         type: 'function' as const,
-        function: slimToolDefinition(t),
+        function: this.toolFunction(t),
       }));
       body.tool_choice = 'auto';
     }
@@ -365,6 +375,15 @@ const KEEP_FULL_PARAM_DOCS: Record<string, ReadonlySet<string>> = {
   // bare 500 from Music Assistant (2026-09-15).
   music_play: new Set(['media']),
 };
+
+/** A tool definition as written: every description whole (models that don't need the slim one). */
+export function fullToolDefinition(t: ToolDefinition): Record<string, unknown> {
+  return {
+    name: t.name,
+    description: t.description,
+    parameters: t.parameters ?? { type: 'object', properties: {} },
+  };
+}
 
 export function slimToolDefinition(t: ToolDefinition): Record<string, unknown> {
   const keepFull = KEEP_FULL_PARAM_DOCS[t.name];

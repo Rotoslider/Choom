@@ -45,10 +45,10 @@ test('text extraction no longer saves his message as a memory for "not the" or "
   expect(extractToolCallFromText('Use black UV-rated ties, not the clear ones.', asked, tools)).toBeNull();
   expect(extractToolCallFromText('Okay, love.', 'Keep the screen door open while the house breathes.', tools)).toBeNull();
   expect(extractToolCallFromText('Okay, love.', 'Save the leftovers for tomorrow.', tools)).toBeNull();
-  // and still does when she says she will, or he asks
-  expect(extractToolCallFromText("I'll remember that.", 'The propane guy comes Tuesday.', tools)?.name).toBe('remember');
-  expect(extractToolCallFromText('Got it.', 'Remember that the propane guy comes Tuesday.', tools)?.name).toBe('remember');
-  expect(extractToolCallFromText('Got it.', 'Keep that in your memory: gate code changed.', tools)?.name).toBe('remember');
+  // Since 2026-12-18 nothing is guessed from prose at all: she makes the call herself.
+  expect(extractToolCallFromText("I'll remember that.", 'The propane guy comes Tuesday.', tools)).toBeNull();
+  expect(extractToolCallFromText('Got it.', 'Remember that the propane guy comes Tuesday.', tools)).toBeNull();
+  expect(extractToolCallFromText('Got it.', 'Keep that in your memory: gate code changed.', tools)).toBeNull();
 });
 
 test('a web search is made only when she says she will search, never from a house note', () => {
@@ -58,7 +58,18 @@ test('a web search is made only when she says she will search, never from a hous
   expect(extractToolCallFromText("Let me search for that.", note, tools)).toBeNull();
   expect(extractToolCallFromText('*I look up from my book* Hi love.', 'I am back', tools)).toBeNull();
   expect(extractToolCallFromText('That is a good query to end on.', 'Good night', tools)).toBeNull();
-  expect(extractToolCallFromText("Let me search for that.", 'best torque for M5 into aluminum', tools)?.name).toBe('web_search');
-  expect(extractToolCallFromText("I'll look that up.", 'when does the propane place close', tools)?.name).toBe('web_search');
-  expect(extractToolCallFromText('Searching the web now.', 'new Reolink firmware', tools)?.name).toBe('web_search');
+  // Not even when she says she will (2026-12-18): no search is made from her words.
+  expect(extractToolCallFromText("Let me search for that.", 'best torque for M5 into aluminum', tools)).toBeNull();
+  expect(extractToolCallFromText("I'll look that up.", 'when does the propane place close', tools)).toBeNull();
+  expect(extractToolCallFromText('Searching the web now.', 'new Reolink firmware', tools)).toBeNull();
+});
+
+test('a call she writes out as text is still read', () => {
+  const tools = new Set(['web_search', 'remember']);
+  expect(extractToolCallFromText('web_search{"query": "Reolink firmware"}', 'hi', tools))
+    .toMatchObject({ name: 'web_search', arguments: { query: 'Reolink firmware' } });
+  expect(extractToolCallFromText('Sure.\n```json\n{"name": "remember", "arguments": {"title": "gate", "content": "code changed"}}\n```', 'hi', tools))
+    .toMatchObject({ name: 'remember', arguments: { title: 'gate', content: 'code changed' } });
+  // a tool she doesn't have is not run
+  expect(extractToolCallFromText('get_weather{}', 'hi', tools)).toBeNull();
 });

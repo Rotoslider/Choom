@@ -10,6 +10,7 @@ import { ProjectService } from '@/lib/project-service';
 import { activeProjectNote, chosenProject, pinChatProject } from '@/lib/project-pin';
 import type { LLMProviderConfig, LLMModelProfile } from '@/lib/types';
 import { findLLMProfile } from '@/lib/model-profiles';
+import { resolveHarnessSwitches, describeHarnessSwitches } from '@/lib/harness-switches';
 import { getSkillRegistry } from '@/lib/skill-registry';
 import { buildExposedTools, toolNamesFromHistory, openSkillToolDefinition, skillsModeNote, stickyToolNames, OPEN_SKILL_TOOL, type ToolExposure } from '@/lib/tool-exposure';
 import { ensureRoomDigest } from '@/lib/room-digest';
@@ -100,6 +101,16 @@ async function withReferenceCatalog(tools: ToolDefinition[]): Promise<ToolDefini
 
   console.log(`   🖼️  Reference library: ${catalog.length} subject(s) offered to generate_image`);
   return next;
+}
+
+/** The global model saved in Settings → LLM (bridge-config.json, synced from the web settings), or '' if unknown. */
+function savedGlobalModel(): string {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'services', 'signal-bridge', 'bridge-config.json'), 'utf-8'));
+    return typeof cfg?.llm?.model === 'string' ? cfg.llm.model : '';
+  } catch {
+    return '';
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -994,9 +1005,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Profile application: apply per-model parameter profile if resolved model differs from global default
+    // Profile application: apply per-model parameter profile if resolved model differs from global default.
+    // Skipped only when the model is the global model as this request sent it AND as saved in Settings
+    // (bridge-config.json). The Signal bridge sends the Choom's OWN model as settings.llm.model on 1:1
+    // turns, so comparing with the request alone skipped her model's profile on every Signal message,
+    // wake-up and follow-up: DeepSeek V4.1's 1.0/1.0 reached only web-chat turns (found 2026-12-18).
     const globalModel = (clientLLMSettings as Record<string, unknown>)?.model as string || defaultLLMSettings.model;
-    if (llmSettings.model !== globalModel) {
+    const savedGlobal = savedGlobalModel();
+    if (llmSettings.model !== globalModel || (savedGlobal && llmSettings.model !== savedGlobal)) {
       const userProfiles = (settings?.modelProfiles as LLMModelProfile[]) || [];
       const profile = findLLMProfile(llmSettings.model, userProfiles);
       if (profile) {
@@ -1085,6 +1101,21 @@ export async function POST(request: NextRequest) {
         // Every tool is already loaded; open_skill would only confuse.
         activeTools = activeTools.filter(t => t.name !== OPEN_SKILL_TOOL);
       }
+    }
+
+    // Help for the model (lib/harness-switches.ts): forcing, short tool docs,
+    // trimming, planning, the give-up push. From the final model's profile, so
+    // it applies whether or not the profile's sampling did above; unset
+    // switches are on for a local model and off for a cloud one.
+    {
+      const switchProfile = findLLMProfile(llmSettings.model, (settings?.modelProfiles as LLMModelProfile[]) || []);
+      const switches = resolveHarnessSwitches(switchProfile, {
+        local: !usingCloudProvider,
+        globalCompress: !!(clientLLMSettings as Record<string, unknown>)?.compressToolOutputs,
+      });
+      Object.assign(llmSettings, switches);
+      if (llmClient instanceof LLMClient) llmClient.shortToolDescriptions = switches.shortToolDescriptions;
+      console.log(`   🧰 Help for this model (${usingCloudProvider ? 'cloud' : 'local'}): ${describeHarnessSwitches(switches)}`);
     }
 
     // The actual local LM Studio endpoint for local fallbacks.

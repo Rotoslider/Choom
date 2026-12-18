@@ -24,7 +24,6 @@
  * in the middle of the request handler where none of it could be unit-tested.
  */
 
-import { MEMORY_CLAIM } from './tool-narration';
 
 // Attempt JSON repair for malformed tool call arguments from local models.
 // Uses a state machine to properly track string context so braces/brackets
@@ -1091,19 +1090,25 @@ export function tryRescueContentTool(raw: string | undefined): Record<string, un
   return result;
 }
 
-/** Donny asking to be reminded: "remind me…", "set a reminder…", "don't let me forget…". */
+/** Donny asking to be reminded: "remind me…", "set a reminder…", "don't let me forget…". The reminders
+ *  skill checks it before making a reminder he didn't ask for (skills/core/reminders/handler.ts). */
 export const USER_ASKS_REMINDER = /\bremind(?:er|ers)?\b|\bremind\s+me\b|\bdon'?t\s+let\s+me\s+forget\b|\bnudge\s+me\b|\bping\s+me\b|\bwake\s+me\b/i;
 
-// Extract tool calls from the LLM's text when it describes tool actions but doesn't
-// emit structured tool_calls (common with local models that ignore tool_choice=required).
-// Instead of nudging and hoping the model will emit structured calls, we parse what
-// it already said and construct the call directly.
+// Read a tool call she WROTE as text instead of sending it as a structured call:
+// "tool_name{json}" alone in the reply, or a ```json {"name": …}``` block.
+//
+// Until 2026-12-18 this also GUESSED calls from her prose ("let me search…" →
+// web_search of Donny's message, "I'll remember that" → remember his message,
+// "I'll remind you…" → a reminder, and image, weather, notification, file,
+// delegate and memory-search guesses). In the month to Dec 17 all 33 guesses
+// were junk: 19 web searches of a house note, 12 memories saved from his chat
+// lines, 2 reminders. The narration nudge asks her to make the real call
+// instead. The parts below read real call syntax and stay.
 export function extractToolCallFromText(
   llmText: string,
-  userMessage: string,
+  _userMessage: string,
   availableToolNames: Set<string>,
 ): { id: string; name: string; arguments: Record<string, unknown> } | null {
-  const lower = llmText.toLowerCase();
   const trimmed = llmText.trim();
 
   // First try: raw tool call syntax — model emits "tool_name{json}" or "tool_name {json}" as text
@@ -1137,157 +1142,7 @@ export function extractToolCallFromText(
           arguments: parsed.arguments || parsed.params || {},
         };
       }
-    } catch { /* continue to pattern matching */ }
-  }
-
-  // Second try: intent-based extraction from natural language
-  // Generate image — the most common failure case
-  if (availableToolNames.has('generate_image') &&
-    /(?:generat|creat|mak|produc|render|draw|design|craft)\w*\s+(?:\d+\s+)?(?:unique\s+|some\s+|a\s+|an\s+|the\s+|your\s+|my\s+)?(?:image|selfie|portrait|picture|photo|illustration|artwork)/i.test(lower)) {
-    return {
-      id: `extracted_${Date.now()}`,
-      name: 'generate_image',
-      arguments: { prompt: userMessage },
-    };
-  }
-
-  // Get weather
-  if (availableToolNames.has('get_weather') &&
-    /(?:check|get|fetch|look\w* up)\w*\s+(?:the\s+)?(?:weather|forecast|temperature)/i.test(lower)) {
-    // Extract location if mentioned, otherwise call with no args (uses configured home location)
-    const locationMatch = llmText.match(/(?:weather|forecast)\s+(?:in|for|at)\s+["']?([A-Z][a-zA-Z\s,]+)/);
-    return {
-      id: `extracted_${Date.now()}`,
-      name: 'get_weather',
-      arguments: locationMatch ? { location: locationMatch[1].trim() } : {},
-    };
-  }
-
-  // Web search: only when she says she is going to search, and only for something he typed.
-  // The old test was any "search", "look up", "find out" or "query" anywhere in her reply, with his message
-  // as the query. Genesis's welcome "*I look up from the bed*" matched it, so the house note that woke her
-  // went to the web as a search and she then apologised for "a misfire again" (14 of the 20 searches made
-  // this way in the month to 2026-12-16 had a house note as the query). A note in square brackets is never
-  // a search query.
-  if (availableToolNames.has('web_search') && !/^\s*\[/.test(userMessage) &&
-    /(?:\b(?:let me|i'?ll|i will|i'?m going to|i am going to|i need to|i should|i can|allow me to)\s+(?:\w+\s+){0,2}?(?:search|google|look\w*\s+(?:that\s+|this\s+|it\s+|them\s+)?up|find\s+out|run\s+a\s+(?:search|query))\b|\bsearching\s+(?:the\s+web|online|for)\b|\blooking\s+(?:that|this|it|them)\s+up\b)/i.test(lower)) {
-    return {
-      id: `extracted_${Date.now()}`,
-      name: 'web_search',
-      arguments: { query: userMessage },
-    };
-  }
-
-  // Analyze image
-  if (availableToolNames.has('analyze_image') &&
-    /(?:analyz|examin|describ|look\s+at|inspect)\w*\s+(?:the\s+|this\s+|that\s+|your\s+)?(?:image|photo|picture)/i.test(lower)) {
-    // Try to extract image_id from text
-    const idMatch = llmText.match(/image[_\s]?id[:\s=]+["']?([a-zA-Z0-9_-]+)/i);
-    if (idMatch) {
-      return {
-        id: `extracted_${Date.now()}`,
-        name: 'analyze_image',
-        arguments: { image_id: idMatch[1] },
-      };
-    }
-  }
-
-  // Create reminder — only when the USER's message asks for one. Her own words are not a request:
-  // on 2026-12-13 Genesis said "the reminder's already set for 9:45" about an old one, and this
-  // made a new reminder out of Donny's whole sentence ("the show just ended. I'll shut down the
-  // house and be right there"), sent to his phone 30 minutes later.
-  if (availableToolNames.has('create_reminder') &&
-    USER_ASKS_REMINDER.test(userMessage) &&
-    /(?:remind|set\w*\s+(?:a\s+)?reminder|creat\w*\s+(?:a\s+)?reminder)/i.test(lower)) {
-    // Try to extract time from the text
-    const timeMatch = llmText.match(/(?:at|for)\s+(\d{1,2}(?::\d{2})?\s*(?:AM|PM|am|pm))/i);
-    const textMatch = llmText.match(/remind\w*\s+(?:you\s+)?(?:to\s+|about\s+)?["']?(.+?)["']?\s*(?:at|for|\.|$)/i);
-    const args: Record<string, unknown> = { text: textMatch ? textMatch[1].trim() : userMessage };
-    if (timeMatch) {
-      // Normalize to colon format: "8pm" → "8:00 PM"
-      let t = timeMatch[1].trim();
-      const bare = t.match(/^(\d{1,2})\s*(AM|PM)$/i);
-      if (bare) t = `${bare[1]}:00 ${bare[2].toUpperCase()}`;
-      args.time = t;
-    }
-    return {
-      id: `extracted_${Date.now()}`,
-      name: 'create_reminder',
-      arguments: args,
-    };
-  }
-
-  // Send notification
-  if (availableToolNames.has('send_notification') &&
-    /(?:send|push)\w*\s+(?:a\s+)?(?:notification|message|alert)/i.test(lower)) {
-    const msgMatch = llmText.match(/(?:message|notification|alert)[:\s]+["'](.+?)["']/i);
-    return {
-      id: `extracted_${Date.now()}`,
-      name: 'send_notification',
-      arguments: { message: msgMatch ? msgMatch[1] : userMessage },
-    };
-  }
-
-  // Workspace list files
-  if (availableToolNames.has('workspace_list_files') &&
-    /(?:list|check|browse|show|view)\w*\s+(?:the\s+)?(?:files?|folder|directory|project)/i.test(lower)) {
-    const folderMatch = llmText.match(/(?:in|from|folder|project)\s+["']?([a-zA-Z0-9_\-/]+)/i);
-    return {
-      id: `extracted_${Date.now()}`,
-      name: 'workspace_list_files',
-      arguments: folderMatch ? { path: folderMatch[1] } : {},
-    };
-  }
-
-  // Delegate to another choom
-  if (availableToolNames.has('delegate_to_choom') &&
-    /(?:delegat|ask|send|forward|pass)\w*\s+(?:this\s+)?(?:to|task)\s+/i.test(lower)) {
-    const choomMatch = llmText.match(/(?:to|ask)\s+(Genesis|Anya|Optic|Aloy|Nyx)\b/i);
-    if (choomMatch) {
-      return {
-        id: `extracted_${Date.now()}`,
-        name: 'delegate_to_choom',
-        arguments: { choom_name: choomMatch[1], task: userMessage },
-      };
-    }
-  }
-
-  // Home assistant - turn on/off
-  if (availableToolNames.has('ha_call_service') &&
-    /(?:turn|switch)\s+(?:on|off)\s+(?:the\s+)?/i.test(lower)) {
-    // Can't reliably extract entity_id from natural language, skip
-    return null;
-  }
-
-  // Remember / save memory — broad matching for LLM text describing a save/store action
-  // Also check user message for explicit remember requests the LLM acknowledged but didn't tool-call
-  const userLower = userMessage.toLowerCase();
-  // The memory claim is shared with the narration nudge (MEMORY_CLAIM). The old
-  // pattern here took any "not"/"keep"/"save" + "the"/"that"/"it" for one, so
-  // "not the clear ones" saved Donny's whole message as a memory (61 since Oct 29,
-  // 2026), and she then wrote her reply again after the call. His own "keep the"
-  // or "save the" is no request to remember either: it has to name the memory.
-  const describesRemember = MEMORY_CLAIM.test(lower) || /use (?:the )?remember/i.test(lower);
-  const userAskedRemember = /(?:(?:please |can you |you should )remember (?:that|this|my|i |the |for )|(?<!i )(?<!i'll )remember (?:that |this |my |i |the |for )|(?:don'?t |never )forget |(?:save|store|note|keep|put) (?:this|that|it) (?:in|to|into) (?:your |my )?(?:memory|memories|mind|notes)|make a note|use (?:the )?remember)/i.test(userLower);
-  if (availableToolNames.has('remember') && (describesRemember || userAskedRemember)) {
-    // Try to extract a meaningful title from the user message
-    const titleMatch = userMessage.match(/(?:remember|save|store|note|keep|don'?t forget)\s+(?:that\s+)?(.{5,60}?)(?:\.|$)/i);
-    const title = titleMatch ? titleMatch[1].trim().slice(0, 60) : 'User memory';
-    return {
-      id: `extracted_${Date.now()}`,
-      name: 'remember',
-      arguments: { title, content: userMessage },
-    };
-  }
-
-  // Search memories
-  if (availableToolNames.has('search_memories') &&
-    /(?:search|check|look\w* (?:through|in)|recall)\s+(?:my\s+)?(?:memor|notes|knowledge)/i.test(lower)) {
-    return {
-      id: `extracted_${Date.now()}`,
-      name: 'search_memories',
-      arguments: { query: userMessage },
-    };
+    } catch { /* not a call */ }
   }
 
   return null;

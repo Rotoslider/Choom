@@ -139,6 +139,13 @@ export interface LLMModelProfile {
   // ~5k tokens of schema per iteration instead of ~14k, and a short list for
   // a small model to choose from. See lib/tool-exposure.ts.
   toolExposure?: 'full' | 'skills';
+  // Help for the model (2026-12-18, lib/harness-switches.ts). Each one unset
+  // = on for a local model, off for a cloud model.
+  forceToolOnIntent?: boolean;
+  shortToolDescriptions?: boolean;
+  compressToolOutputs?: boolean;
+  planFirst?: boolean;
+  pushOnGiveUp?: boolean;
 }
 
 export interface VisionModelProfile {
@@ -218,6 +225,13 @@ export interface LLMSettings {
   // result full but trims stale re-sends of large tool payloads in the agentic
   // loop. Deterministic, relevance/error-preserving. Off by default.
   compressToolOutputs?: boolean;
+  // Help for the model, resolved per turn from the model's profile by the chat
+  // route (lib/harness-switches.ts). Not set from the settings panel; during a
+  // turn compressToolOutputs above also holds the resolved value.
+  forceToolOnIntent?: boolean;
+  shortToolDescriptions?: boolean;
+  planFirst?: boolean;
+  pushOnGiveUp?: boolean;
   // Wake-ups (heartbeats / self follow-ups with a fresh context) get their
   // grounding (weather, calendar, house, inbox, memories) pre-run by the
   // server as a completed tool exchange. OFF unless true: measured slower

@@ -39,7 +39,9 @@ describe('[Tool guidance] gating', () => {
     // 2026-09-12: forcing now requires a mapped tool (intentToolHint) or a
     // prompt that names several tools itself; broad intent alone no longer
     // forces. Rooms are still excluded first.
-    expect(agenticLoop).toMatch(/forceToolCall = !isGroupTurn && activeTools\.length > 0 && \(!!intentToolHint \|\| multiToolTask\)/);
+    // 2026-12-18: a prompt naming several tools no longer forces either, and
+    // forcing is a per-model switch (forceToolOnIntent).
+    expect(agenticLoop).toMatch(/forceToolCall = forceOnIntent && !isGroupTurn && activeTools\.length > 0 && !!intentToolHint && !multiToolTask;/);
   });
 });
 

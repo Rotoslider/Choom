@@ -241,13 +241,15 @@ describe('reasoning channel and forcing on a multi-tool grounding prompt', () =>
   const GROUND = 'Before your task, ground yourself. Call search_memories to recall recent conversations. You also have get_weather and get_calendar_events if relevant. Then say good morning.';
   const GEMMA_THINKING = 'The user wants me to wake up and ground myself before saying good morning.\nI need to:\n1. `search_memories` to recall recent conversations.\n2. `get_weather` for current conditions.\nWait, the [Tool guidance] block says to call workspace_list_files only. However, the main prompt asks for multiple tools…';
 
-  test('a prompt that names several tools is forced broadly, never narrowed to one with guidance', async () => {
+  test('a prompt that names several tools is not forced, and never narrowed to one with guidance', async () => {
+    // Forced broadly until 2026-12-18; every DeepSeek wake-up was, since their
+    // prompts list tools by name. Now she picks her first call herself.
     const primary = scriptedClient([
       toolCall('search_memories', 'tc1'),
       text('Good morning! All grounded.'),
     ]);
     await runAgenticLoop(buildParams(primary, { client: scriptedClient([]) }, [], { message: GROUND }));
-    expect(primary.calls[0].toolChoice).toBe('required');
+    expect(primary.calls[0].toolChoice).toBeUndefined();
     expect(primary.calls[0].tools).toEqual(['search_memories', 'get_weather', 'get_calendar_events']);
     const guidance = primary.calls[0].messages.some(m => String((m as { content?: string }).content).startsWith('[Tool guidance]'));
     expect(guidance).toBe(false);
@@ -459,5 +461,57 @@ describe('a final reply dropped as a repeat is retried', () => {
     const nudge = primary.calls[2].messages.at(-1) as { content: string };
     expect(nudge.content).toMatch(/repeated an earlier line of this turn and was dropped/);
     expect(outcome.fullContent).toContain('I left her the plan');
+  });
+});
+
+/**
+ * Help for the model (2026-12-18, lib/harness-switches.ts): the chat route
+ * resolves the switches into llmSettings; unset keeps the old behaviour.
+ */
+describe('help switches in the loop', () => {
+  const ASK = "what's on my calendar today?";
+
+  test('a clear one-tool ask is forced and narrowed when forcing is on', async () => {
+    const primary = scriptedClient([toolCall('get_calendar_events', 'tc1'), text('Nothing today.')]);
+    await runAgenticLoop(buildParams(primary, { client: scriptedClient([]) }, [], { message: ASK, settings: { forceToolOnIntent: true } }));
+    expect(primary.calls[0].toolChoice).toBe('required');
+    expect(primary.calls[0].tools).toEqual(['get_calendar_events']);
+  });
+
+  test('with forcing off she chooses for herself, from every tool, with no guidance line', async () => {
+    const primary = scriptedClient([toolCall('get_calendar_events', 'tc1'), text('Nothing today.')]);
+    await runAgenticLoop(buildParams(primary, { client: scriptedClient([]) }, [], { message: ASK, settings: { forceToolOnIntent: false } }));
+    expect(primary.calls[0].toolChoice).toBeUndefined();
+    expect(primary.calls[0].tools).toEqual(['search_memories', 'get_weather', 'get_calendar_events']);
+    const guidance = primary.calls[0].messages.some(m => String((m as { content?: string }).content).startsWith('[Tool guidance]'));
+    expect(guidance).toBe(false);
+  });
+
+  const COULDNT = "I couldn't access the weather station — the service isn't responding right now.";
+
+  test('with the give-up push off, an honest "I couldn\'t" is her answer', async () => {
+    const primary = scriptedClient([toolCall('get_weather', 'tc1'), text(COULDNT)]);
+    const outcome = await runAgenticLoop(buildParams(primary, { client: scriptedClient([]) }, [],
+      { message: 'how windy is it at the station?', settings: { pushOnGiveUp: false, forceToolOnIntent: false } }));
+    expect(primary.calls).toHaveLength(2);
+    expect(outcome.fullContent).toContain("I couldn't access the weather station");
+  });
+
+  test('with it on, she is asked once, gently, and left free to answer in words', async () => {
+    const primary = scriptedClient([
+      toolCall('get_weather', 'tc1'),
+      text(COULDNT),
+      text("I tried the station and the forecast; I couldn't get a live reading, sorry."),
+    ]);
+    const outcome = await runAgenticLoop(buildParams(primary, { client: scriptedClient([]) }, [],
+      { message: 'how windy is it at the station?', settings: { pushOnGiveUp: true, forceToolOnIntent: false } }));
+    expect(primary.calls).toHaveLength(3);
+    const ask = primary.calls[2].messages.at(-1) as { role: string; content: string };
+    expect(ask.content).toMatch(/^\[System\] Your reply says you couldn't do part of this/);
+    expect(ask.content).toContain('that is fine: say so plainly');
+    expect(ask.content).not.toMatch(/NOW|PERSISTENCE/);
+    expect(primary.calls[2].toolChoice).toBeUndefined();
+    // Her second "couldn't" is not pushed again.
+    expect(outcome.fullContent).toContain("I couldn't get a live reading");
   });
 });

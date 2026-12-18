@@ -395,7 +395,10 @@ describe('6. Task Continuation Nudge (Loop Break Fix)', () => {
     expect(start).toBeGreaterThan(-1);
     const end = routeContent.indexOf('continue;', start);
     expect(end).toBeGreaterThan(start);
-    expect(routeContent.slice(start, end)).toContain('forceToolCall = true');
+    // Every nudge but the give-up question alone (2026-12-18): "say so
+    // plainly" is one of the answers that one asks for.
+    expect(routeContent.slice(start, end)).toContain('forceToolCall = !onlyGiveUp;');
+    expect(routeContent.slice(start, end)).toContain('const onlyGiveUp = hedgeGiveUp && !uncalledClaim && !fakeSuccess && !truncatedByLength && !hasUnfinished;');
   });
 
   test('continuation nudge message tells model to call tool directly', () => {

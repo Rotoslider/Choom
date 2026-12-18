@@ -4,7 +4,7 @@
  *
  * Threat model (C-48, "lethal trifecta"): a Choom reads untrusted content —
  * a web page, an email, a PDF — that carries hidden instructions. The Chooms
- * run 31-35B local models; they cannot be relied on to recognise an
+ * run language models (local and cloud); none can be relied on to recognise an
  * injection. If the injected instruction is "run this shell command", the
  * shell previously inherited the ENTIRE Next.js process environment,
  * including BRAVE_API_KEY, OPENWEATHER_API_KEY, MUSIC_ASSISTANT_TOKEN and

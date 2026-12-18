@@ -312,7 +312,10 @@ export async function runChatTurn(params: ChatTurnParams): Promise<void> {
           // steps that passed a whole file listing as an image path. The
           // scheduler prompts describe multi-step work in plain words ("ground
           // yourself, then write") which trips the heuristic every time.
-          if (skillDispatch && !isDelegation && !isGroupTurn && !isHeartbeat && !noTools && isMultiStepRequest(message)) {
+          // Per model (lib/harness-switches.ts, 2026-12-18): a capable model plans
+          // as it goes; the separate planning call is for small ones. A month of
+          // turns: the pattern fired 73 times and made a plan 35.
+          if (llmSettings.planFirst !== false && skillDispatch && !isDelegation && !isGroupTurn && !isHeartbeat && !noTools && isMultiStepRequest(message)) {
             traceBuilder.setPlanMode();
             try {
               console.log(`   📋 Multi-step request detected — creating plan...`);
