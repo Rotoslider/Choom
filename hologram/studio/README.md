@@ -686,8 +686,8 @@ lounge and same for other rooms for the other girls").
     another spot every few minutes, for a stay of about ten.
   - **Clips.** A spot's loop is `aloy_porchchair`, under a sky `aloy_skyday-porchchair`; a move there
     `aloy_skyday-porchchair_sip`. A **walk** from one spot to another is
-    `aloy_[skyday-]porchchair_walk_porchpost`, with the first spot's picture as its start and the
-    second's as its end. The glass plays a walk only for that move, never by chance; spots without a
+    `aloy_[skyday-]porchchair_walk_porchpost`, filmed from the post's camera (see *Two layers* below):
+    her in the chair as that camera sees her at one end, the post's picture at the other. The glass plays a walk only for that move, never by chance; spots without a
     walk between them change with a cut. In **Plan & render**, a spot's own moves are under *This
     activity's own clips*, and a move made for one sky is offered for the others under *Same clips*.
   - **Give each clip its own seed.** The Studio tells finished files apart by seed. Ten walks planned at
@@ -705,6 +705,34 @@ lounge and same for other rooms for the other girls").
     she changes stays changed (the mug she sets down), and the background, the light and the view go
     over from the first frame's to the last frame's as she walks, so the walk ends on the picture the
     next loop starts on.
+  - **Two layers** (Dec 17-18; now the porch's way, and the build's own first step). Holding the video's
+    background still still left jiggle where the guess of her outline was wrong. Now the place is a still
+    picture with her erased, the look's **plate**, and only she comes from the video.
+    - **A look in two layers** has `plate` (a picture in `clean/`: `aloy_porchchair_skyday_plate.png`),
+      `held` (SAM3 words for what she holds and puts down there, `["mug", "cup"]`) and `touching` (what is
+      wrapped round her and moves with her, `["blanket"]` on the steps).
+    - **The build** (`build.py` `layers_spec`, then `tools/make_alive_layers.py`, before the cut-outs) makes,
+      for each clip at such a look without them, `alive_plate_<clip>.png` (the plate lined up with the clip and
+      its light matched once; all clips of a spot share their loop's) and `alive_matte_<clip>.npz` (her and
+      what she holds, MatAnyone from SAM3 on the first frame). Then `make_alive.py` builds her over the plate.
+      About 20-30 s a clip; a clip already made is skipped, so keeping a new clip at a spot is all it takes.
+    - **Walks** are filmed from one spot's camera (the post's shows the chair too), so they have a still
+      plate as well. Such a walk has its own picture for the other end (clip `ownPictures`: `{"start":
+      "aloy_porchchair_frompost_1.png"}`, her in the chair as the post's camera sees her; `plan.pictures_of`
+      keeps it through re-rolls). The plate is that camera's spot's, with what she carries taken off it (the
+      mug on the boards: the video brings it, in her hands or set down). There is a camera cut where a walk
+      meets the other spot's own view. Older walks, filmed with a moving camera, keep the steadying above.
+    - **Made by hand:** the binoculars (`"layers": "own"` on the clip): the strap up to its hook can't be
+      followed, so their matte has a zone of its own; the build leaves them alone. Re-rolling one means
+      making its matte by hand again (`~/Pictures/Aloy porch drafts/layers/tools/stageE.py`).
+    - **A new spot or sky** needs its plate first, made outside the Studio for now (the steps and scripts are
+      in `~/Pictures/Aloy porch drafts/layers/README.md`): SAM3 finds her and what she holds, Klein erases
+      them three times, each try is filled into the hole with a smooth light correction (not Poisson: it left
+      her outline in the sky), a try that still has a person in it is refused, and the one that changes least
+      around her wins. A walk filmed from one spot needs the picture of her at the other spot as that camera
+      sees her (Klein on the plate, then her laid back onto the plate so the chair stays the plate's; check her
+      size against the other skies: a small one made her shrink as she sat down).
+    - **A new thing she holds** needs its word in the look's `held`, or it is cut off as she lifts it.
   - **Small face.** She is about a third of the picture's height, so her face is some 75 pixels wide in
     the render and her eyes come out soft. Re-rolls change how, not whether. On the glass it passes.
 
@@ -987,6 +1015,10 @@ glass.
 
 ## Not yet
 
+- **Making a plate in the Studio.** A place in two layers needs each spot's empty picture (its plate), and
+  a walk filmed from one spot needs her at the other as that camera sees her. Both are made by hand
+  (*Two layers*, under Places). A button on a look ("make its empty place") would run SAM3, three Klein
+  erases and the pick, and show the three for a yes.
 - **Looks that change more than clothes, on screen.** Genesis's plain look fades her motes away and
   back, and Optic's no-heart look dissolves her heart; both work. A new look of this kind needs change
   clips named in `tools/clip_roles.py` and an entry in `ALT_LOOKS` in `living.js`. The Studio can

@@ -1,6 +1,9 @@
 """Putting a Choom's sequence on the glass: cut-outs, depth and the moving reliefs, then a relaunch
 when she's quiet, then the old videos are cleared away.
 
+    0. tools/make_alive_layers.py  at a place in two layers (a look with an empty-place picture, its "plate":
+                                   Aloy's porch), the plate lined up and her matte for each new clip (Wan2GP's
+                                   Python: SAM3, MatAnyone); only when such a clip is in her sequence
     1. tools/make_alive_masks.py   U2-Net cut-outs (Wan2GP's Python), new clips only
     2. tools/make_alive.py         depth, mouth tracking, the relief videos and alive.json (Forge
                                    Neo's Python); only new or changed clips are encoded, and then
@@ -27,12 +30,13 @@ LOGS = PROJECTS / "logs"
 
 # How far a step has got, from its log: a line for each clip it has done (cut-outs it skips print
 # "already made" and aren't counted), and the reliefs' first line, how many clips it will encode.
-STEP_WORDS = {"masks": "cut-outs", "reliefs": "reliefs"}
-DONE_LINE = {"masks": re.compile(r"masks -> alive_masks_"), "reliefs": re.compile(r"^\s*wrote alive_\S+\.mp4")}
-TOTAL_LINE = re.compile(r"^encoding (\d+) of \d+ clips")
+STEP_WORDS = {"layers": "two layers", "masks": "cut-outs", "reliefs": "reliefs"}
+DONE_LINE = {"layers": re.compile(r"^layers -> alive_matte_"), "masks": re.compile(r"masks -> alive_masks_"),
+             "reliefs": re.compile(r"^\s*wrote alive_\S+\.mp4")}
+TOTAL_LINE = re.compile(r"^(?:encoding|two layers for) (\d+) of \d+ clips")
 # Seconds a clip takes in each step until a build has timed its own (Oct 25, a five-second clip:
 # U2-Net about 10 s on the GPU, depth and the relief video about 37 s).
-RATE_GUESS = {"masks": 10.0, "reliefs": 40.0}
+RATE_GUESS = {"layers": 60.0, "masks": 10.0, "reliefs": 40.0}
 
 
 def in_manifest(cid):
@@ -67,14 +71,47 @@ def env():
     """What every tool run gets: unbuffered output, and the portraits folder the Studio uses (a test
     Studio's is elsewhere, so it never writes the real glass)."""
     return {**os.environ, "PYTHONUNBUFFERED": "1", "HOLOGRAM_PORTRAITS": str(PORTRAITS),
-            "U2NET_HOME": str(WAN2GP / "ckpts" / "rembg")}
+            "U2NET_HOME": str(WAN2GP / "ckpts" / "rembg"), "WAN2GP_APP": str(WAN2GP)}
+
+
+def layers_spec(proj):
+    """Her clips filmed at a look with an empty-place picture ("plate", Aloy's porch spots; made by hand so far,
+    see tools/make_alive_layers.py), for that tool: a clip at one spot ("spot": from and to the same look), or a
+    walk between two spots of one place filmed from one of them ("walk": its own start or end picture, the other
+    spot's camera). A clip whose layers were made by hand ("layers": "own", the binoculars) is left out."""
+    looks, out = proj.looks, []
+    for n in proj.sequence:
+        c = proj.clips.get(n)
+        if not c or c.get("layers") == "own" or not c.get("start"):  # a song has no picture to start from
+            continue
+        a, b, own = looks.get(c["from"], {}), looks.get(c["to"], {}), c.get("ownPictures") or {}
+        entry = {"name": n, "source": str(CLIPS / f"{n}.mp4"), "picture": str(PICTURES / c["start"])}
+        if c["from"] == c["to"] and a.get("plate"):
+            loops = [m for m in proj.sequence if m in proj.clips and proj.clips[m]["from"] == proj.clips[m]["to"] == c["from"]
+                     and "talk" in proj.clips[m].get("moods", [])]
+            anchor = loops[0] if loops else n
+            out.append({**entry, "mode": "spot", "plate": str(PICTURES / a["plate"]), "held": a.get("held", []),
+                        "touching": a.get("touching", []), "anchor": anchor, "anchor_source": str(CLIPS / f"{anchor}.mp4")})
+        elif c["from"] != c["to"] and a.get("plate") and b.get("plate") and bool(own.get("start")) != bool(own.get("end")):
+            view = b if own.get("start") else a  # the spot whose camera films it: the one whose picture it keeps
+            out.append({**entry, "mode": "walk", "plate": str(PICTURES / view["plate"]),
+                        "held": sorted(set(a.get("held", [])) | set(b.get("held", []))),
+                        "bare_from": str(PICTURES / (own.get("start") or own.get("end")))})
+    return out
 
 
 def steps(proj):
     """The build's tool runs, in order: (name, command, what its process's command line contains)."""
     sources = [str(CLIPS / f"{n}.mp4") for n in proj.sequence]
     proj.write_prefs()  # make_alive.py reads which looks get a steady background from it: a new one must be in there first
-    return [("masks", [str(WAN2GP_PYTHON), str(TOOLS / "make_alive_masks.py"), proj.id, *sources], "make_alive_masks.py"),
+    two = layers_spec(proj)
+    first = []
+    if two:
+        spec = LOGS / f"layers_{proj.id}.json"
+        LOGS.mkdir(parents=True, exist_ok=True)
+        spec.write_text(json.dumps({"clips": two}, indent=1))
+        first = [("layers", [str(WAN2GP_PYTHON), str(TOOLS / "make_alive_layers.py"), proj.id, str(spec)], "make_alive_layers.py")]
+    return first + [("masks", [str(WAN2GP_PYTHON), str(TOOLS / "make_alive_masks.py"), proj.id, *sources], "make_alive_masks.py"),
             ("reliefs", [str(FORGE_PYTHON), str(TOOLS / "make_alive.py"), proj.id, "--home", home_of(proj),
                          *([] if CFG.get("keep_depth") else ["--drop-depth"]), *sources], "make_alive.py")]
 
