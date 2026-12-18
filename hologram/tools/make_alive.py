@@ -517,7 +517,24 @@ def steady_background(frames, depth, who, moving=22, reach=13, soft=5.0, near=90
             depth[i] = cv2.warpAffine(depth[i], m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
-def layered_background(frames, depth, alpha, plate, plate_depth):
+def limb_floor(d, solid, margin=0.08):
+    """Her arms and hands no farther back than her body beside them. Depth Anything puts an arm held out to
+    the side, or a hand at her hip, almost as far back as the sky behind it (the point at the rail in the snow,
+    Dec 18: Donny saw her hand and part of her waist "removed for part of it" as the glass drew them back
+    there). Her body (what is left of her after an opening wide enough to take off her arms), row by row,
+    sets the floor; a hand reaching toward the camera is nearer and stays as it is."""
+    core = cv2.morphologyEx(solid.astype(np.uint8), cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (61, 61))) > 0
+    if core.sum() < 2000:
+        return d
+    known = np.where(core.any(axis=1))[0]
+    row = np.array([np.median(d[y][core[y]]) for y in known], np.float32)
+    row = np.interp(np.arange(d.shape[0]), known, row)  # rows above or below her body: the nearest body row
+    k = np.exp(-0.5 * (np.arange(-30, 31) / 10.0) ** 2); k /= k.sum()
+    floor = np.convolve(np.pad(row, 30, mode="edge"), k, mode="valid")[:, None] - margin
+    return np.where(solid, np.maximum(d, floor), d).astype(d.dtype)
+
+
+def layered_background(frames, depth, alpha, plate, plate_depth, keyed=None):
     """Aloy over her place in two layers (2026-12-17). The steady background above guessed, frame by frame,
     which pixels were her and which were the porch, and patched what it guessed wrong; Donny still saw the
     bench and the boards jiggle as she sipped, the shadow of where she had sat on the sky, a void where her
@@ -527,9 +544,11 @@ def layered_background(frames, depth, alpha, plate, plate_depth):
     alpha: her, and what she has in her hands, in every frame (MatAnyone; things she handles followed by SAM).
     The video model's few pixels of drift are set back first (as in steady_background), so she doesn't slide
     over the still porch; then colour and depth are hers over the plate's. Her colours stay as rendered.
-    frames: list of bgr uint8, depth: float32 stack (0-1), both changed in place; alpha: uint8 stack."""
+    frames: list of bgr uint8, depth: float32 stack (0-1), both changed in place; alpha: uint8 stack;
+    keyed: uint8 stack or None, the part of alpha that isn't her (the binoculars' strap up to its hook)."""
     h, w = frames[0].shape[:2]
     alpha = alpha.copy()
+    keyed = keyed.copy() if keyed is not None else None
     gray0 = cv2.cvtColor(frames[0], cv2.COLOR_BGR2GRAY)
     around = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (181, 181))
     away = (cv2.dilate((alpha.max(axis=0) > 20).astype(np.uint8), around) == 0).astype(np.uint8) * 255
@@ -542,11 +561,16 @@ def layered_background(frames, depth, alpha, plate, plate_depth):
         if good.sum() < 40:
             continue
         m, inl = cv2.estimateAffinePartial2D(to[good], pts[good], method=cv2.RANSAC, ransacReprojThreshold=1.5)
-        if m is None or inl.sum() < 30 or abs(np.hypot(m[0, 0], m[1, 0]) - 1) > 0.03 or np.abs(m[:, 2]).max() > 0.05 * w:
+        # Zoom up to 8% (3% until Dec 18): the render pushed in 4.5% as she pointed at the rail in the snow,
+        # those frames weren't set back at all, and she slid over the still porch (Donny: "floats across the
+        # deck"). The fit there was clean (700 of 750 points within 1.5 px).
+        if m is None or inl.sum() < 30 or abs(np.hypot(m[0, 0], m[1, 0]) - 1) > 0.08 or np.abs(m[:, 2]).max() > 0.08 * w:
             continue
         frames[i] = cv2.warpAffine(frames[i], m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         depth[i] = cv2.warpAffine(depth[i], m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
         alpha[i] = cv2.warpAffine(alpha[i], m, (w, h), flags=cv2.INTER_LINEAR)
+        if keyed is not None:
+            keyed[i] = cv2.warpAffine(keyed[i], m, (w, h), flags=cv2.INTER_LINEAR)
     plate = plate.astype(np.float32)
     # Her light held to her first frame's. The video model lets the light on her swell and fade (her whole body
     # 15% brighter mid-clip in the night bench takes, 2026-12-17: Donny saw her face whiten "at times"). Measured
@@ -575,6 +599,10 @@ def layered_background(frames, depth, alpha, plate, plate_depth):
         # her depth only where she is solid: the soft rim of her matte takes the plate's (no band of her
         # depth pulled out into the sky around her)
         ad = cv2.GaussianBlur(np.clip((a[..., 0] - 0.35) / 0.4, 0, 1), (0, 0), 1.0)
+        solid = alpha[i] > 127
+        if keyed is not None:
+            solid &= keyed[i] <= 20
+        depth[i] = limb_floor(depth[i], solid)
         depth[i] = depth[i] * ad + plate_depth * (1 - ad)
     return alpha  # set back with the frames
 
@@ -776,7 +804,7 @@ def main():
 
     def layer_tag(src):
         two = layers(src)
-        return [["layered4", round(two[0].stat().st_mtime), round(two[1].stat().st_mtime)]] if two else []
+        return [["layered5", round(two[0].stat().st_mtime), round(two[1].stat().st_mtime)]] if two else []
 
     def prepare(src):
         """Her cut-out (bit-packed) and raw depth (read from disk as needed) for one clip; Depth
@@ -932,7 +960,9 @@ def main():
         two = layers(src) if steady(src) and not walks(src) else None
         if two:
             plate = cv2.imread(str(two[0]))
-            alpha = np.load(two[1])["alpha"]
+            two_npz = np.load(two[1])
+            alpha = two_npz["alpha"]
+            keyed = two_npz["key"] if "key" in two_npz.files else None
             assert plate.shape[:2] == (h, w) and alpha.shape == (c["frames"], h, w), f"{two[0].name} / {two[1].name} don't fit {Path(src).name}"
             nonlocal_model = depth_model()
             with torch.autocast("cuda", dtype=torch.float16):
@@ -940,7 +970,7 @@ def main():
             # onto this clip's depth scale, fitted where neither she nor her things are in the first frame
             off = cv2.erode((alpha[0] < 10).astype(np.uint8), np.ones((15, 15), np.uint8)) > 0
             fa, fb = np.polyfit(raw_plate[off][::7], depth[0][off][::7], 1)
-            alpha = layered_background(frames, depth, alpha, plate, np.clip(fa * raw_plate + fb, 0, 1).astype(np.float32))
+            alpha = layered_background(frames, depth, alpha, plate, np.clip(fa * raw_plate + fb, 0, 1).astype(np.float32), keyed)
             # Her outline for the depth shaping and the cut-out panel: the place as the plate shows it (still)
             # and her as the matte has her. The per-frame cut-out of the video made the shaped depth of the
             # boards and the rail move a little from frame to frame, still plate or not.
