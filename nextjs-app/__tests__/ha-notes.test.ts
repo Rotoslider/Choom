@@ -66,3 +66,59 @@ test('control characters are taken out and long text is cut', async () => {
   expect(letter).not.toContain('\u0007');
   expect(letter.length).toBeLessThan(2500);
 });
+
+describe('Donny at the desk: the note goes into her chat he has open (2026-12-17)', () => {
+  const chatDeps = (over: Partial<NoteDeps> = {}) => {
+    const notes: Array<{ choomId: string; chatId: string; note: string }> = [];
+    let busy = false;
+    const d: NoteDeps = {
+      ...deps(), retryMs: 1, maxWaitMs: 200,
+      atHerChat: async (id) => (id === 'g1' ? 'chat-g' : null),
+      choomBusy: () => busy,
+      chatNote: async (a) => { notes.push(a); return 'Bank looks fine.'; },
+      ...over,
+    };
+    return { d, notes, setBusy: (b: boolean) => { busy = b; } };
+  };
+
+  test('at her chat: the note goes there, not to a wake-up', async () => {
+    const { d, notes } = chatDeps();
+    const r = await deliverHaNote({ to: 'genesis', text: 'Battery offline', wake: true }, d);
+    await r.finished;
+    expect(r.inChat).toEqual(['Genesis']);
+    expect(woken).toHaveLength(0);
+    expect(notes).toHaveLength(1);
+    expect(notes[0].chatId).toBe('chat-g');
+    expect(notes[0].note).toMatch(/^\[From the house: .*He is at his desk with this chat open, so answer here\.\]\n\nHome Assistant left a note/);
+  });
+
+  test('not at her chat (or at a sister\'s): a wake-up, as before', async () => {
+    const { d, notes } = chatDeps();
+    const r = await deliverHaNote({ to: 'aloy', text: 'x', wake: true }, d);
+    expect(r.inChat).toBeUndefined();
+    expect(woken.map((w) => w.choom_name)).toEqual(['Aloy']);
+    expect(notes).toHaveLength(0);
+  });
+
+  test('she is in another turn: it waits, then goes to the chat', async () => {
+    const { d, notes, setBusy } = chatDeps();
+    setBusy(true);
+    const r = await deliverHaNote({ to: 'genesis', text: 'x', wake: true }, d);
+    setTimeout(() => setBusy(false), 20);
+    await r.finished;
+    expect(notes).toHaveLength(1);
+    expect(woken).toHaveLength(0);
+  });
+
+  test('still busy at the end of the wait, or the chat turn fails: a wake-up instead', async () => {
+    const busy = chatDeps({ maxWaitMs: 10 });
+    busy.setBusy(true);
+    await (await deliverHaNote({ to: 'genesis', text: 'x', wake: true }, busy.d)).finished;
+    expect(woken).toHaveLength(1);
+    clock += WAKE_COOLDOWN_MS;
+    const failing = chatDeps({ chatNote: async () => { throw new Error('chat answered 500'); } });
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await (await deliverHaNote({ to: 'genesis', text: 'y', wake: true }, failing.d)).finished;
+    expect(woken).toHaveLength(2);
+  });
+});

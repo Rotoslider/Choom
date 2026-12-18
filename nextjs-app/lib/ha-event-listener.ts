@@ -28,11 +28,20 @@ export async function defaultNoteDeps(): Promise<NoteDeps> {
   const { WORKSPACE_ROOT } = await import('@/lib/config');
   const { atomicWriteJson, entryPath } = await import('@/lib/self-followup-store');
   const { default: prisma } = await import('@/lib/db');
+  const wake = (await import('@/lib/background-jobs')).defaultWakeDeps();
   return {
     chooms: async () => (await prisma.choom.findMany({ select: { id: true, name: true } })).map((c) => ({ id: c.id, name: c.name })),
     root: WORKSPACE_ROOT,
     queueWake: (entry) => atomicWriteJson(entryPath(entry.choom_id, 'pending', entry.id), entry),
     statePath: path.join(process.cwd(), 'data', 'ha-notes-state.json'),
+    // Donny at the desk with one of her chats open: the note goes there and her answer shows in it.
+    atHerChat: async (choomId) => {
+      const { ownerAtConversation } = await import('@/lib/hologram-bus');
+      const chats = await prisma.chat.findMany({ where: { choomId, archived: false }, orderBy: { updatedAt: 'desc' }, take: 20, select: { id: true } });
+      return chats.find((c) => ownerAtConversation('chat', c.id))?.id ?? null;
+    },
+    choomBusy: (name) => wake.choomBusy(name),
+    chatNote: (args) => wake.chatNote(args),
   };
 }
 
@@ -96,7 +105,7 @@ export function ensureHaEventListener(): void {
         st.lastEventAt = new Date().toISOString();
         try {
           const r = await deliverHaNote(ev.data, await defaultNoteDeps());
-          console.log(`🏠 Home Assistant note → ${r.delivered.join(', ') || 'nobody'}${r.woke.length ? `; woke ${r.woke.join(', ')}` : ''}${r.held.length ? `; ${r.held.join(', ')} woken lately, note only` : ''}${r.skipped ? ` (${r.skipped})` : ''}`);
+          console.log(`🏠 Home Assistant note → ${r.delivered.join(', ') || 'nobody'}${r.woke.length ? `; woke ${r.woke.join(', ')}${r.inChat?.length ? ` (in the chat Donny has open: ${r.inChat.join(', ')})` : ''}` : ''}${r.held.length ? `; ${r.held.join(', ')} woken lately, note only` : ''}${r.skipped ? ` (${r.skipped})` : ''}`);
         } catch (e) {
           console.warn('🏠 Home Assistant note could not be delivered:', (e as Error).message);
         }

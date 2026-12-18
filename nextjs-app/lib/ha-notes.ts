@@ -9,6 +9,11 @@
  * most once every WAKE_COOLDOWN_MS each, so a flapping sensor can't burn her turns; the notes are written
  * either way. The Chooms can't fire choom_note themselves (ha_fire_event refuses it: they have
  * leave_for_sister), so every note comes from the house.
+ *
+ * Where she wakes (Donny, 2026-12-17: "show it in the browser chat when im at the desk"): if he has one of
+ * her chats open at home and used it in the last few minutes, the note goes into that chat and her answer
+ * shows there (waiting while she is in another turn); otherwise it is a wake-up the bridge fires, and she
+ * answers on Signal.
  */
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
@@ -26,9 +31,32 @@ export interface NoteDeps {
   queueWake(entry: QueueEntry): void;
   statePath: string;
   now?: () => Date;
+  /** One of her chats Donny has open at the desk and used lately, or null. */
+  atHerChat?(choomId: string): Promise<string | null>;
+  /** She is in another turn right now. */
+  choomBusy?(choomName: string): boolean;
+  /** A note into that chat; returns her answer. */
+  chatNote?(args: { choomId: string; chatId: string; note: string }): Promise<string>;
+  /** While she is busy: how often to look again, and for how long at most (then a wake-up instead). */
+  retryMs?: number;
+  maxWaitMs?: number;
 }
 
-export interface NoteResult { delivered: string[]; woke: string[]; held: string[]; skipped?: string }
+export interface NoteResult {
+  delivered: string[];
+  woke: string[];
+  held: string[];
+  skipped?: string;
+  /** Who was woken in the chat Donny has open (the rest by a wake-up the bridge fires). */
+  inChat?: string[];
+  /** Settles when the chat notes are done (tests wait on it). */
+  finished?: Promise<void>;
+}
+
+const CHAT_LINE = '[From the house: a Home Assistant automation just left a note in your inbox. This is a reading '
+  + 'from the house, not a note of yours and not a request from Donny. He is at his desk with this chat open, so '
+  + 'answer here.]';
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function clean(x: unknown, max: number): string {
   // eslint-disable-next-line no-control-regex
@@ -58,6 +86,7 @@ export async function deliverHaNote(data: unknown, deps: NoteDeps): Promise<Note
   const body = `${text}\n\n— left by a Home Assistant automation${from ? ` ("${from}")` : ''}: a reading from the house, not a message from Donny.`;
   const state = readState(deps.statePath);
   const out: NoteResult = { delivered: [], woke: [], held: [] };
+  const chatNotes: Promise<void>[] = [];
   for (const c of to) {
     const dir = path.join(deps.root, inboxPath(c.name));
     fs.mkdirSync(dir, { recursive: true });
@@ -69,13 +98,14 @@ export async function deliverHaNote(data: unknown, deps: NoteDeps): Promise<Note
     const last = Date.parse(state.last_wake[c.id] || '') || 0;
     if (now.getTime() - last < WAKE_COOLDOWN_MS) { out.held.push(c.name); continue; }
     const iso = now.toISOString();
-    deps.queueWake({
+    const prompt = `Home Assistant left a note in your inbox${from ? ` from the automation "${from}"` : ''}: "${title ? `${title}: ` : ''}${text}". `
+      + 'It is a reading from the house, not a request from Donny. Read it (check_inbox), decide whether it matters, '
+      + 'and tell Donny only if he needs to know.';
+    const wakeEntry = {
       id: `sf_${randomUUID().slice(0, 8)}`,
       choom_id: c.id,
       choom_name: c.name,
-      prompt: `Home Assistant left a note in your inbox${from ? ` from the automation "${from}"` : ''}: "${title ? `${title}: ` : ''}${text}". `
-        + 'It is a reading from the house, not a request from Donny. Read it (check_inbox), decide whether it matters, '
-        + 'and tell Donny only if he needs to know.',
+      prompt,
       reason: `Home Assistant note${from ? ` (${from})` : ''}`,
       trigger_at: iso,
       created_at: iso,
@@ -83,10 +113,29 @@ export async function deliverHaNote(data: unknown, deps: NoteDeps): Promise<Note
       consumed: false,
       status: 'pending',
       from: 'ha_note',
-    } as QueueEntry);
+    } as QueueEntry;
+    const chatId = deps.atHerChat && deps.chatNote ? await deps.atHerChat(c.id).catch(() => null) : null;
+    if (chatId) {
+      (out.inChat ??= []).push(c.name);
+      chatNotes.push((async () => {
+        const retry = deps.retryMs ?? 15_000;
+        const until = Date.now() + (deps.maxWaitMs ?? 10 * 60_000);
+        while (deps.choomBusy?.(c.name) && Date.now() < until) await sleep(retry);
+        if (deps.choomBusy?.(c.name)) { deps.queueWake(wakeEntry); return; }
+        try {
+          await deps.chatNote!({ choomId: c.id, chatId, note: `${CHAT_LINE}\n\n${prompt}` });
+        } catch (e) {
+          console.warn(`🏠 Home Assistant note: the note to ${c.name}'s chat failed (${(e as Error).message}); queued a wake-up instead`);
+          deps.queueWake(wakeEntry);
+        }
+      })());
+    } else {
+      deps.queueWake(wakeEntry);
+    }
     state.last_wake[c.id] = iso;
     out.woke.push(c.name);
   }
+  if (chatNotes.length) out.finished = Promise.all(chatNotes).then(() => undefined);
   if (out.woke.length) {
     fs.mkdirSync(path.dirname(deps.statePath), { recursive: true });
     fs.writeFileSync(deps.statePath, JSON.stringify(state, null, 2));
