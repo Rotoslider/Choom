@@ -582,6 +582,15 @@ def refresh_prompts(proj, look_id):
             c["prompt"] = prompt_for(proj, c["from"], c["to"], c["action"], c["seconds"], c.get("ending"), c.get("refs", ()))
 
 
+def pictures_of(proj, c):
+    """A clip's start and end pictures: its looks' pictures, unless the clip has its own ("ownPictures":
+    {"start": ..., "end": ...}, either one). Aloy's porch walks are filmed from the post's camera, so a walk
+    from the chair starts on her in the chair as the post's camera sees it, not on the chair look's picture."""
+    own = c.get("ownPictures") or {}
+    return (own.get("start") or proj.looks.get(c["from"], {}).get("picture"),
+            own.get("end") or proj.looks.get(c["to"], {}).get("picture"))
+
+
 def repicture(proj, look_id):
     """A look has a new picture: every clip that starts or ends in it is planned again from it, with a
     new seed and its pictures and prompt from the looks (the old takes stay in each clip's history, and
@@ -594,7 +603,7 @@ def repicture(proj, look_id):
             c["seed"] = seed
         else:
             proj.reroll(n, seed)
-        c["start"], c["end"] = proj.looks[c["from"]]["picture"], proj.looks[c["to"]]["picture"]
+        c["start"], c["end"] = pictures_of(proj, c)
         c["prompt"] = prompt_for(proj, c["from"], c["to"], c["action"], c["seconds"], c.get("ending"), c.get("refs", ()))
     for n, c in proj.clips.items():  # a dropped clip isn't planned again, but a later re-roll must not use the old picture
         if c["status"] == "dropped" and look_id in (c["from"], c["to"]):
@@ -607,7 +616,7 @@ def current(proj, name):
     before its look got a new picture kept the old one, so its re-roll came back in the old clothes
     (Optic's white tank top, 2026-12-12). A clip with no start picture (her first one, a song) is left alone."""
     c = proj.clips[name]
-    pictures = tuple(proj.looks.get(look, {}).get("picture") for look in (c["from"], c["to"]))
+    pictures = pictures_of(proj, c)
     if all(pictures) and c.get("start") and pictures != (c.get("start"), c.get("end")):
         c["start"], c["end"] = pictures
         if c.get("action"):
