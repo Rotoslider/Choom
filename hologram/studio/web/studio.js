@@ -282,7 +282,7 @@ function reviewCard(name) {
   });
   const reroll = attempt(async () => {
     state.choom = (await api(`/api/choom/${cid}/reroll`, { names: [name] })).choom;
-    toast(`${short(cid, name)} planned again with a new seed on ${modelInfo(state.defaultModel).name}; render it from Plan & render`);
+    toast(`${short(cid, name)} planned again with a new seed on ${modelInfo(modelOf(state.choom.clips[name])).name}; render it from Plan & render`);
     after(false);
   });
   const card = el('article', { className: `card ${c.status}`, tabIndex: 0 },
@@ -942,7 +942,7 @@ function tile(name, on) {
       onclick: attempt(async (e) => {
         e.stopPropagation();
         state.choom = (await api(`/api/choom/${state.cid}/reroll`, { names: [name] })).choom;
-        toast(`${short(state.cid, name)} re-rolled on ${modelInfo(state.defaultModel).name}: change its wording or model here if you like, then render it`);
+        toast(`${short(state.cid, name)} re-rolled on ${modelInfo(modelOf(state.choom.clips[name])).name}: change its wording or model here if you like, then render it`);
         state.planLooks[state.cid] = c.from;
         state.openPlanned = name;
         state.tab = 'plan';

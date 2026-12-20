@@ -119,10 +119,17 @@ class Project:
         pic = self.looks.get(look, {}).get("picture")
         return PICTURES / pic if pic else None
 
+    def look_model(self, look):
+        """The model a look's clips render with when it names one ("model": "h3"), else None (the Studio's
+        default). Optic's standing porch spots (Dec 19 2026): on 10Eros she walked toward the camera in 20
+        of 21 standing loops, whatever the picture or the words; on H3 she stood still in 5 of 5."""
+        m = self.looks.get(look, {}).get("model")
+        return m if m in models.ids() else None
+
     def add_clip(self, name, **fields):
         moods, start, end = roles(self.id, name)
         clip = {"from": start, "to": end, "moods": moods, "status": "planned", "flags": [], "note": "",
-                "model": models.default()}  # the model it renders with (models.py); the page can switch it
+                "model": self.look_model(start) or models.default()}  # the model it renders with (models.py); the page can switch it
         clip.update(fields)
         self.clips[name] = clip
         return clip
@@ -144,8 +151,8 @@ class Project:
         clip["changed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
 
     def reroll(self, name, seed, model=None):
-        """Plan the clip again under the same name with a new seed, on `model` (the Studio's default when
-        not given); the old take goes in its history, with the model that made it and the name its file
+        """Plan the clip again under the same name with a new seed, on `model` (when not given: the model its
+        look names, else the Studio's default); the old take goes in its history, with the model that made it and the name its file
         gets in clips/takes/ once the new one lands (render.collect names it from the file's time), so it
         can be brought back (use_take)."""
         clip = self.clips[name]
@@ -156,7 +163,7 @@ class Project:
             old["take"] = take_name(name, self.clip_file(name))
         clip.setdefault("history", []).append(old)
         clip.update({"seed": seed, "status": "planned", "flags": [], "note": "", "queue": None,
-                     "model": models.get(model)["id"] if model else models.default()})
+                     "model": models.get(model)["id"] if model else (self.look_model(clip["from"]) or models.default())})
         clip.pop("checks", None)
         if name in self.sequence and name != self.sequence[0]:
             self.sequence.remove(name)
@@ -366,15 +373,23 @@ class Project:
                 entry = there.setdefault(o, {"tags": look.get("tags") or closet.default_tags(lid, f"wearing {worn}", main),
                                              "wearing": worn, "places": []})
                 entry["places"].append(place)
+        # Her places (sitting by her campfire): where she is and how, for her request and the answer.
+        # A place with several spots (looks with "world": Aloy's porch) is one place to her, under the
+        # world's name, described by its "worldDoes"; "worlds" lists its spots for the glass.
+        places = {lid: look.get("worldDoes") or look["does"] for lid, look in sorted(self.looks.items())
+                  if look.get("does") and lid not in closet.SEATS and "@" not in lid and look.get("world", lid) == lid}
+        worlds = {w: sorted(l for l, k in self.looks.items() if k.get("world") == w and "@" not in l)
+                  for w in sorted({k["world"] for k in self.looks.values() if k.get("world")})}
+        # A world none of whose spots carries its name (Optic's porch has no steps, Dec 19 2026) is still a
+        # place by that name: described by whichever of its spots has the words, else its first spot.
+        for w, spots in worlds.items():
+            if w not in places and spots:
+                places[w] = next((self.looks[s]["worldDoes"] for s in spots if self.looks[s].get("worldDoes")),
+                                 self.looks[spots[0]].get("does", ""))
         data = {"usual": usual, "looks": looks,
                 "moves": {n: c["tags"] for n, c in sorted(self.clips.items()) if c.get("tags")},
-                # Her places (sitting by her campfire): where she is and how, for her request and the answer.
-                # A place with several spots (looks with "world": Aloy's porch) is one place to her, under the
-                # world's name, described by its "worldDoes"; "worlds" lists its spots for the glass.
-                "places": {lid: look.get("worldDoes") or look["does"] for lid, look in sorted(self.looks.items())
-                           if look.get("does") and lid not in closet.SEATS and "@" not in lid and look.get("world", lid) == lid},
-                **({"worlds": worlds} if (worlds := {w: sorted(l for l, k in self.looks.items() if k.get("world") == w and "@" not in l)
-                                                     for w in sorted({k["world"] for k in self.looks.values() if k.get("world")})}) else {}),
+                "places": dict(sorted(places.items())),
+                **({"worlds": worlds} if worlds else {}),
                 **({"placeClothes": there} if there else {})}
         text = json.dumps(data, indent=1) + "\n"
         if not f.exists() or f.read_text() != text:
