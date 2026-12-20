@@ -1,5 +1,5 @@
 {
- "about": "Ready-made activities and places for New look > An activity or place (Donny, 2026-11-09: a semi-automated way to make clips like Eve working out in her spandex). Each fills in the form: the place's name, where she is and how ({does} in its clips), Klein's instruction (Show her <does>, <frame>. <setting> Keep <what her look keeps> exactly as in the picture; studio/pictures.place_prompt), and which full body it starts from (start: her usual full body, or one of her outfits' full bodies, the first whose name has one of the hint words). A scene has a setting around her that fades into black before the edges of the picture (a hard edge shows on the glass); without one she's on black with only what she uses. Its clips are offered in Plan & render for the place, next to the usual place pack: base (the loop she talks over), to (getting there from her full body), from (getting up again) and her quiet moments there. The wording follows what the clips have taught: no breathing words (they bring fog), nothing that pushes the camera in, every loop ends where it began, and what she holds is in the picture from start to end. The lounge (Dec 7, 2026) is a stage for her songs (Velvet Voice blues): framed from her knees up so her singing shows, no walk-on clips yet (a song starts and ends with a fade), and its loops are her moments between songs. The porch (Dec 15, 2026) is Aloy's own place and the first that fills the whole glass (fullFrame): its pictures were made outside the form, an empty porch from Donny's own photo of the valley and the house's stone, then her added to it, so their edges are not faded to black. The sisters' own spots on the porch (Dec 19, 2026): Optic's opticpost, opticrail and opticbench, her own moves from her wishes; each of her porch looks names its preset in \"activity\".",
+ "about": "Ready-made activities and places for New look > An activity or place (Donny, 2026-11-09: a semi-automated way to make clips like Eve working out in her spandex). Each fills in the form: the place's name, where she is and how ({does} in its clips), Klein's instruction (Show her <does>, <frame>. <setting> Keep <what her look keeps> exactly as in the picture; studio/pictures.place_prompt), and which full body it starts from (start: her usual full body, or one of her outfits' full bodies, the first whose name has one of the hint words). A scene has a setting around her that fades into black before the edges of the picture (a hard edge shows on the glass); without one she's on black with only what she uses. Its clips are offered in Plan & render for the place, next to the usual place pack: base (the loop she talks over), to (getting there from her full body), from (getting up again) and her quiet moments there. The wording follows what the clips have taught: no breathing words (they bring fog), nothing that pushes the camera in, every loop ends where it began, and what she holds is in the picture from start to end. The lounge (Dec 7, 2026) is a stage for her songs (Velvet Voice blues): framed from her knees up so her singing shows, no walk-on clips yet (a song starts and ends with a fade), and its loops are her moments between songs. The porch (Dec 15, 2026) is Aloy's own place and the first that fills the whole glass (fullFrame): its pictures were made outside the form, an empty porch from Donny's own photo of the valley and the house's stone, then her added to it, so their edges are not faded to black. The sisters' own spots on the porch (Dec 19, 2026): Optic's opticpost, opticrail and opticbench, her own moves from her wishes; each of her porch looks names its preset in \"activity\". Eve's window seat (Dec 19, 2026): evewindowseat and evewindowedge, two spots in one view of a window seat inside the stone house looking north to Granite Peak, her own moves from her wishes.",
  "presets": [
   {
    "id": "patio",
@@ -841,6 +841,78 @@
    ],
    "frame": "her whole figure and the bench in frame",
    "setting": "The whole picture is the place, lit to its edges: the plank floor of the wooden porch at the north end of a small house built of rounded river stones, a warm lantern glowing on the stone wall, a wooden rail and a wooden bench, and behind her the desert valley, a pointed mountain peak on the far horizon and an orange sunset sky at dusk."
+  },
+  {
+   "id": "evewindowseat",
+   "title": "Eve lounging in her window seat with a book, Granite Peak through the window (the whole glass)",
+   "name": "windowseat",
+   "start": "full",
+   "scene": true,
+   "fullFrame": true,
+   "does": "lounging on the window seat with her back against the stone at the left side of the recess, her knees drawn up and her wool-socked feet on the sheepskin, an open book resting against her knees in both hands, looking at the viewer with a calm, warm smile",
+   "clips": [
+    {
+     "key": "base",
+     "text": "She stays where she is, {does}, blinking naturally, her head moving only very slightly, the room and the window still."
+    },
+    {
+     "key": "page",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, looks down at the book, turns a page with one hand and reads a line, then looks up at the viewer again with a small smile. Seen from the same distance the whole time, her whole figure always in frame, the camera never moving and never following her gaze."
+    },
+    {
+     "key": "skylook",
+     "seconds": 7,
+     "text": "She stays where she is, {does}, lifts her eyes from the book and turns only her head to look out of the window at the sky for a quiet moment, then looks back at the viewer. Seen from the same distance the whole time, her whole figure always in frame, the camera never moving and never following her gaze."
+    },
+    {
+     "key": "rest",
+     "seconds": 7,
+     "text": "She stays where she is, {does}, leans her head back against the stone and lets her eyes half close for a quiet moment, then opens them and looks back at the viewer with a soft smile."
+    },
+    {
+     "key": "weather",
+     "seconds": 12,
+     "hands": true,
+     "text": "She stays where she is, {does}, sets the open book face down on the cushion beside her, turns and kneels up on the cushion facing the window with her hands on the sill, watching the weather outside for a long moment, then turns back, sits down against the stone as before, draws her knees up and picks the book up again, resting it against her knees. Seen from the same distance the whole time, her whole figure always in frame, the camera never moving and never following her gaze."
+    }
+   ],
+   "frame": "her whole figure and the window seat in frame",
+   "setting": "The whole picture is the place, lit to its edges: a deep window seat built into the thick wall of a small house of rounded river stones, a long dark green cushion with a cream sheepskin over it, a stack of old books and a tin mug at one end, a small brass reading lamp on the stone, and through the paned window behind her the desert valley and a low pointed mountain peak under an orange sunset sky at dusk."
+  },
+  {
+   "id": "evewindowedge",
+   "title": "Eve sitting on the edge of her window seat with a tin mug (the whole glass)",
+   "name": "windowedge",
+   "start": "full",
+   "scene": true,
+   "fullFrame": true,
+   "does": "sitting on the front edge of the window seat facing the viewer, her legs hanging over the edge and her wool-socked feet on the plank floor, a tin mug held in both hands in her lap, looking at the viewer with a calm, warm smile",
+   "clips": [
+    {
+     "key": "base",
+     "text": "She stays where she is, {does}, blinking naturally, her head moving only very slightly, the room and the window still."
+    },
+    {
+     "key": "sip",
+     "seconds": 7,
+     "hands": true,
+     "text": "She stays where she is, {does}, lifts the tin mug to her lips and takes a slow sip, looking at the viewer over the rim, then lowers it to her lap again with a small content smile."
+    },
+    {
+     "key": "window",
+     "seconds": 7,
+     "text": "She stays where she is, {does}, turns her head to look over her shoulder out of the window behind her for a quiet moment, then turns back to the viewer. Seen from the same distance the whole time, her whole figure always in frame, the camera never moving and never following her gaze."
+    },
+    {
+     "key": "feet",
+     "seconds": 7,
+     "text": "She stays where she is, {does}, swings her feet gently back and forth a few times above the floor with a playful smile, then lets them rest on the floor again."
+    }
+   ],
+   "frame": "her whole figure and the window seat in frame",
+   "setting": "The whole picture is the place, lit to its edges: a deep window seat built into the thick wall of a small house of rounded river stones, a long dark green cushion with a cream sheepskin over it, a stack of old books and a tin mug at one end, a small brass reading lamp on the stone, and through the paned window behind her the desert valley and a low pointed mountain peak under an orange sunset sky at dusk."
   }
  ]
 }
