@@ -624,11 +624,16 @@ function loungeCard(sg) {
   const tonight = !n.auto ? 'The night\'s song is off (studio.json songs.auto).'
     : n.next ? `Tonight at ${n.at}: “${n.next.title}” in her ${outfitName(n.next.outfit)} (her latest song wish), if the GPU is free then.`
       : `Tonight at ${n.at}: no song (${n.why}).`;
+  // A song wish is made when its song is on the glass: until then the night's song renders it from her list, so
+  // "Made it" there would take it off (Dec 20: pressed after making the song's dress, the song lost its night).
+  const songNotYet = (w) => w.kind === 'song' && w.song && !onGlass.includes(`${state.cid}_song_${w.song}`);
+  // Her clothes for a song from any of her wishes for it (two wishes for one song, worded differently).
+  const songOutfit = (w) => w.outfit || songWishes.find((x) => x.song && x.song === w.song && x.outfit)?.outfit;
   const wishRow = (w, extra, first) => el('div', { className: 'wish' },
     el('span', {}, el('b', {}, `“${w.what}”`), ` · asked ${w.times > 1 ? `${w.times} times, last ` : ''}${day(w.last)}${extra || ''}`),
     first || null,
-    el('button', { type: 'button', className: 'ghost', onclick: settle(w, true), tip: 'It\'s made: off her list, onto the list of wishes that came true' }, 'Made it'),
-    el('button', { type: 'button', className: 'ghost', onclick: settle(w, false), tip: 'It won\'t be made: take it off her list' }, 'Let go'));
+    songNotYet(w) ? null : el('button', { type: 'button', className: 'ghost', onclick: settle(w, true), tip: 'It\'s made: off her list, onto the list of wishes that came true' }, 'Made it'),
+    el('button', { type: 'button', className: 'ghost', onclick: settle(w, false), tip: songNotYet(w) ? 'It won\'t be sung: take it off her list (the night\'s song renders what is on it). It comes off as made once it is on the glass and you mark it' : 'It won\'t be made: take it off her list' }, 'Let go'));
   return el('div', { className: 'place-card' },
     el('div', { className: 'look-head' }, el('h3', {}, 'The lounge'),
       el('span', { className: 'stat' }, `a show · ${Object.keys(sg.outfits).length} stage outfits · ${onGlass.length} songs on the glass`)),
@@ -648,8 +653,8 @@ function loungeCard(sg) {
     onGlass.length ? el('div', { className: 'lane on songs' }, ...onGlass.map((name) => songTile(name, title(name.replace(`${state.cid}_song_`, ''))))) : null,
     songWishes.length ? el('div', { className: 'lane-label' }, `Her song wishes (${songWishes.length})`) : null,
     songWishes.length ? el('div', { className: 'wishes' }, ...songWishes.map((w) => wishRow(w,
-      w.outfit ? ` · in her ${outfitName(w.outfit)}` : w.needs_outfit ? ' · in new clothes she describes: the song waits until they are in her lounge closet' : '',
-      w.needs_outfit && !w.outfit ? el('button', { type: 'button', className: 'ghost', onclick: () => stageFromWish(w),
+      songOutfit(w) ? ` · in her ${outfitName(songOutfit(w))}${songNotYet(w) ? ' · the night\'s song makes it' : ''}` : w.needs_outfit ? ' · in new clothes she describes: the song waits until they are in her lounge closet' : '',
+      w.needs_outfit && !songOutfit(w) ? el('button', { type: 'button', className: 'ghost', onclick: () => stageFromWish(w),
         tip: 'Start these clothes as a new stage outfit, with her words as what she wears (edit them for Klein: only the clothes). When you add them to her lounge closet, this song is set to be sung in them' }, 'Make its clothes') : null))) : null);
 }
 
@@ -1032,7 +1037,9 @@ function renderWishes() {
         ? el('button', { type: 'button', className: 'ghost', onclick: () => wishOutfit(w), tip: wishPlace(w) ? `Start clothes for her ${wishPlace(w)} (worn only there) with this as what she wears` : 'Start a new outfit with this as what she wears' },
           wishPlace(w) ? `Clothes for ${wishPlace(w)}` : 'New outfit')
         : el('button', { type: 'button', className: 'ghost', onclick: () => wishMove(w), tip: 'Write it as your own clip: a move that ends where it began (sitting down or leaving need new poses, not yet)' }, 'Write it'),
-      el('button', { type: 'button', className: 'ghost', onclick: settle(w, true), tip: 'It\'s made: off her list, onto the list of wishes that came true' }, 'Made it'),
+      // A song wish is made once the song is on the glass; before that "Made it" would cost it the night's song.
+      w.kind === 'song' && w.song && !(c.clips[`${state.cid}_song_${w.song}`]?.moods || []).includes('song') ? null
+        : el('button', { type: 'button', className: 'ghost', onclick: settle(w, true), tip: 'It\'s made: off her list, onto the list of wishes that came true' }, 'Made it'),
       el('button', { type: 'button', className: 'ghost', onclick: settle(w, false), tip: 'It won\'t be made: take it off her list' }, 'Let go'))),
     done.length ? el('details', { className: 'wishes-done' },
       el('summary', {}, `Wishes that came true (${done.length})`),

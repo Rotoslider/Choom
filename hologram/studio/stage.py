@@ -272,7 +272,14 @@ def finish(key):
         from config import PORTRAITS
         f = PORTRAITS / m["choom"] / "wishes.json"
         wishes = songs.read(f, [])
-        mine = [w for w in wishes if w.get("kind") == "song" and w.get("what", "").rstrip(".") == m["wish"].rstrip(".")]
+        said = m["wish"].rstrip(".")
+        mine = [w for w in wishes if w.get("kind") == "song" and w.get("what", "").rstrip(".") == said]
+        # Her other wishes for the same song, worded differently, waiting for clothes: these are them (Dec 20:
+        # Every Leaf Knows had two wishes, one in the dress's words, one not; only the first was linked, and the
+        # other still said it waited for new clothes). A song she names in the clothes' wish counts too.
+        sids = {w.get("song") for w in mine if w.get("song")}
+        mine += [w for w in wishes if w.get("kind") == "song" and w not in mine and not w.get("outfit")
+                 and (w.get("song") in sids or w.get("needs_outfit") and w.get("title") and w["title"].lower() in said.lower())]
         for w in mine:
             w["outfit"] = key
             w.pop("needs_outfit", None)
