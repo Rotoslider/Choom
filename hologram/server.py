@@ -642,7 +642,7 @@ tower_heard = [0.0]  # when the tower last heard him: "OK Eve", or his answer in
 
 
 def screen_watch():
-    face_at, idle_was = 0.0, False
+    face_at, idle_was, started = 0.0, False, time.time()
     while True:
         time.sleep(3)
         try:
@@ -664,7 +664,11 @@ def screen_watch():
                 inhibited = "true" in gnome("org.gnome.SessionManager", "/org/gnome/SessionManager",
                                             "org.gnome.SessionManager.IsInhibited", "8")  # a video playing, say
                 # Untouched past GNOME's delay (and it hasn't blanked them), and unseen as long: dark.
-                if delay and idle is not None and idle >= delay + 30 and unseen >= delay and not inhibited:
+                # A server that has just started has had no camera reading yet, so "unseen" counts from its
+                # start at the earliest: a relaunch while he sat reading (keyboard untouched 13 minutes)
+                # blanked every screen for 3 s until the camera's first reading lit them (Dec 23 2026, 14:53).
+                unseen_dark = min(unseen, time.time() - started)
+                if delay and idle is not None and idle >= delay + 30 and unseen_dark >= delay and not inhibited:
                     gnome("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver", "org.gnome.ScreenSaver.SetActive", "true")
                     log_entry({"kind": "screens", "on": False, "why": "unseen", "idle": round(idle),
                                "unseen": round(min(unseen, idle))})
@@ -683,8 +687,14 @@ def screen_watch():
 # power button cleared it. The same reset done here, as on Nov 19 by hand: every screen powered
 # down for 2 s and back (Mutter's PowerSaveMode). Only when the screens are lit and he's here or using
 # the desk (never wakes dark screens), at most every 5 minutes, and not again after 3 that didn't help.
+#
+# Sleeping screens give the page the same 1 frame a second as a frozen Glass, so the stall is timed only
+# while the screens are lit and he's here. It was timed from the first slow second, asleep or not: a
+# night of dark screens counted as a ten-hour freeze, and every screen was powered down and up the
+# moment he sat down, though the page comes back by itself a few seconds after the screens wake. 12 of
+# the 13 resets of Dec 19-23 2026 were that (the 13th met a slow page and didn't help), found Dec 23.
 FREEZE_FPS = 2       # the page's frames per second at or under this ...
-FREEZE_S = 12        # ... for this long, with the glass on and the screens lit: frozen
+FREEZE_S = 20        # ... for this long with the glass on, the screens lit and him here: frozen
 FREEZE_GAP_S = 300   # between resets
 freeze = {"since": None, "last": 0.0, "failed": 0}
 
@@ -698,12 +708,14 @@ def glass_freeze_check(dark, here):
             freeze["failed"] = 0  # moving again
         freeze["since"] = None
         return
+    if dark is not False or not here or monitors_off():
+        freeze["since"] = None  # asleep or nobody here: not a freeze, and the clock starts over when they light
+        return
     now = time.time()
     if freeze["since"] is None:
         freeze["since"] = now
     stalled = now - freeze["since"]
-    if (stalled < FREEZE_S or dark is not False or not here or now - freeze["last"] < FREEZE_GAP_S
-            or freeze["failed"] >= 3 or monitors_off()):
+    if stalled < FREEZE_S or now - freeze["last"] < FREEZE_GAP_S or freeze["failed"] >= 3:
         return
     freeze["last"] = now
     threading.Thread(target=unfreeze_glass, args=(round(stalled), status.get("choom")), daemon=True).start()

@@ -89,6 +89,19 @@ def read_outputs(enable=()):
     return [o for o in outs if o["on"] or o["port"] in enable]
 
 
+BLIND = ("layout: xrandr gives no monitor names here, so this is a Wayland session: it can't tell the two "
+         "big monitors apart and can't move a screen. Leaving the layout to GNOME. (The glass wants the "
+         "'Ubuntu on Xorg' session; see README.)")
+
+
+def blind(outs):
+    """True in a Wayland session. There xrandr talks to Xwayland, which hands out no EDID (so no names)
+    and ignores positions. Dec 22-23 2026: a kernel update put the login on Wayland, and this then took
+    the two Samsungs for unknown monitors and asked for Portrait-first layouts every time a screen
+    blinked. Better to do nothing."""
+    return bool(outs) and not any(o["name"] for o in outs)
+
+
 def plan(outs):
     """[(output, want)] left to right with x filled in; unknown monitors last."""
     left, placed = list(outs), []
@@ -127,6 +140,9 @@ def watch():
     switch a monitor GNOME left dark back on once it has been dark that long."""
     def say(msg):
         print(time.strftime("%F %T ") + msg, flush=True)
+    if blind(read_outputs()):
+        say(BLIND[len("layout: "):] + " Not watching.")
+        return 0
     say("watching the monitors")
     seen, pending, fixes = signature(), None, []
     dark_since, gave_up = {}, set()
@@ -187,6 +203,9 @@ def main(argv=None, enable=()):
     outs = read_outputs(enable)
     if not outs:
         print("layout: xrandr shows no monitor that is on")
+        return 1
+    if blind(outs):
+        print(BLIND)
         return 1
     placed = plan(outs)
     has_primary = any(w.get("primary") for _, w in placed)

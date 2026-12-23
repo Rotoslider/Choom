@@ -151,6 +151,18 @@ The Choom app runs on another machine (here a Mac Studio). The hologram reaches 
    camera running, and resets the screens when the glass freezes ([Recovery](docs/reference.md#running)).
    Each launch also puts the monitors in their places by their own names, and keeps them there when
    one drops off and returns ([Monitor layout](docs/reference.md#screens)).
+
+   **Log in with "Ubuntu on Xorg", not Wayland.** The monitor layout step, the screen checks and the
+   kitchen touch screen were all built on the X11 session. `echo $XDG_SESSION_TYPE` must say `x11`.
+   A kernel update can put the login back on Wayland without asking (Dec 22-23 2026: the desktop then
+   froze or crashed three times during Studio work; the layout step and the reload after a build had
+   only ever run on X11). To set it back, no password needed, then restart:
+   ```bash
+   busctl call org.freedesktop.Accounts /org/freedesktop/Accounts/User$(id -u) org.freedesktop.Accounts.User SetSession s ubuntu-xorg
+   busctl call org.freedesktop.Accounts /org/freedesktop/Accounts/User$(id -u) org.freedesktop.Accounts.User SetSessionType s x11
+   ```
+   (The same thing as the gear icon on the login screen. To make it impossible to land on Wayland at
+   all, add `WaylandEnable=false` under `[daemon]` in `/etc/gdm3/custom.conf`.)
 8. **Glass Studio.** Point `~/.config/choom-hologram/studio.json` at a workspace folder and open
    http://127.0.0.1:8767 ([studio/README.md](studio/README.md)). `launch.sh` starts the Studio if it
    isn't running.
