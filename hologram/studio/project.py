@@ -386,11 +386,25 @@ class Project:
             if w not in places and spots:
                 places[w] = next((self.looks[s]["worldDoes"] for s in spots if self.looks[s].get("worldDoes")),
                                  self.looks[spots[0]].get("does", ""))
+        # What she wears at a whole-glass place: the clothes in its pictures, which she is in whenever she
+        # is there ({world: {"": under its own sky, "skysnow": a sky whose clothes differ}}). These places
+        # aren't rendered once per outfit, so her closet showed one as rendered in none of her clothes and
+        # she read it as a place with no clothes at all (Eve's porch, Dec 24 2026).
+        world_clothes = {}
+        for w, spots in worlds.items():
+            worn_at = {}
+            for lid, look in sorted(self.looks.items()):
+                worn = closet.world_wearing(look.get("subject", "")) if base_of(lid) in spots else ""
+                if worn:
+                    worn_at.setdefault(outfit_of(lid) or "", worn)
+            if worn_at.get(""):
+                world_clothes[w] = {sky: worn for sky, worn in worn_at.items() if not sky or worn != worn_at[""]}
         data = {"usual": usual, "looks": looks,
                 "moves": {n: c["tags"] for n, c in sorted(self.clips.items()) if c.get("tags")},
                 "places": dict(sorted(places.items())),
                 **({"worlds": worlds} if worlds else {}),
-                **({"placeClothes": there} if there else {})}
+                **({"placeClothes": there} if there else {}),
+                **({"worldClothes": world_clothes} if world_clothes else {})}
         text = json.dumps(data, indent=1) + "\n"
         if not f.exists() or f.read_text() != text:
             part = f.with_suffix(".part")  # swapped in whole: the glass's server reads it any moment

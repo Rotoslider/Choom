@@ -370,6 +370,34 @@ def place_clothes(alive, closet):
                 "places": sorted(at)} for o, at in sorted(found.items())}
 
 
+# A whole-glass place under a sky of its own (porchpost@skysnow), as said to her.
+SKY_WORDS = {"skyday": "on a clear day", "skygrey": "on a grey day", "skynight": "at night", "skysnow": "in snow"}
+
+
+def world_wearing(subject):
+    """What she wears in a whole-glass place's picture: the clothes between "wearing" and where the
+    picture's light begins (", is lit by a warm lantern ...", ", is in clear, cold winter sunlight").
+    wearing() stops at other words and ran on into the porch, or cut her snow clothes at "her scarf"."""
+    m = re.search(r"\bwearing (.+?),\s+is (?:lit|in)\b", subject or "")
+    return m.group(1).strip() if m else ""
+
+
+def world_clothes(closet, world):
+    """What she wears at a whole-glass place, said to her: its own clothes, then those of any sky where
+    they differ (closet.json "worldClothes": {"porch": {"": ..., "skysnow": ...}}). "" for a place that
+    isn't one, or whose pictures don't say."""
+    worn_at = (closet.get("worldClothes") or {}).get(world) or {}
+    base = worn_at.get("")
+    if not base:
+        return ""
+    other = []
+    for sky, worn in sorted(worn_at.items()):
+        if sky and worn != base:  # the same with something added (a beanie at night) is said as that
+            added = worn[:-len(base)].rstrip(", ") if worn.endswith(base) else ""
+            other.append(f"{SKY_WORDS.get(sky, sky)} {'also ' + as_you(added) if added else as_you(worn)}")
+    return "; ".join([as_you(base)] + other)
+
+
 def move_word(cid, source):
     """The move a clip makes, from its name: twirl from genesis_fulltwirl.mp4, dance from
     genesis_evening-full_dance.mp4. None for a clip with no move in its name."""

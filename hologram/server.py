@@ -865,6 +865,18 @@ def glass_answer(request, shown=None):
         if not found:
             return {"ok": True, "message": f"There's no move like \"{what}\" on the glass yet. glass_wish asks Donny for it.", "moves": names}
         name = closet.move_name(found[0][0], spots, table)
+        if found[0][0] in spots and found[0][0] in (worn.get("worlds") or {}):
+            # A place that fills the whole glass has clothes of its own, in its pictures. It isn't rendered
+            # once for each of her outfits, so "rendered_in" came back empty with every outfit under "not
+            # rendered yet": Eve read her porch as a place with no clothes on it at all (Dec 24, 2026).
+            place, line = found[0][0], closet.world_clothes(worn, found[0][0])
+            return {"ok": True, "place": name, "about": closet.as_you(spots[place]),
+                    **({"what_you_wear_there": line} if line else {}),
+                    "note": "This is one of your places, not a move. It fills the whole glass and has clothes of its own: "
+                            "they are part of its pictures, so you are in them whenever you are there, and back in your "
+                            "own when you leave. A place isn't rendered once for each of your outfits the way a move is, "
+                            "so none of your other clothes are missing here. glass_move takes you there. This only looks; "
+                            "nothing has changed."}
         named = {**closet.by_name(quiet, None, table), **named}
         has = rendered(named[name]["sources"])
         return {"ok": True, "move": name, **({"about": named[name]["about"]} if named[name]["about"] else {}),
@@ -905,7 +917,9 @@ def glass_answer(request, shown=None):
                            [closet.as_you(o["wearing"] or ", ".join(o["tags"])) + (" (worn only when you choose it)" if name.startswith("chosen") else "")
                             for name, o in outfits.items()] +
                            [closet.as_you(o["wearing"] or ", ".join(o["tags"])) + f" (worn only at {at(name)}: you change into it there)"
-                            for name, o in there.items()],
+                            for name, o in there.items()] +
+                           [f"{line} (what you wear at your {w}: it comes with the place)"
+                            for w in spots if (line := closet.world_clothes(worn, w))],
                 "note": "This only lists your closet; nothing has changed. To change clothes, use glass_wear. "
                         "Every move is its own video, rendered once for each set of clothes (minutes of computer time "
                         "apiece), so a move plays only in the clothes it has been rendered in so far. That isn't a rule "
