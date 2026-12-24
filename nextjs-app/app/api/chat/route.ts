@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { withWakeModel } from '@/lib/wake-model';
+import { providerForClient } from '@/lib/client-provider';
 import { NextRequest } from 'next/server';
 import prisma from '@/lib/db';
 import { LLMClient, ChatMessage } from '@/lib/llm-client';
@@ -1038,13 +1039,9 @@ export async function POST(request: NextRequest) {
         // which client class and credentials to use — NOT the provider chain, which
         // can misleadingly pick up a global provider for a Choom that's using local.
         if (usingCloudProvider) {
-          // Find the provider that was actually applied (Choom > Project > Global)
-          const clientProviderId = choom.llmProviderId
-            || detectedProject?.metadata?.llmProviderId
-            || globalProviderId;
-          const activeProvider = clientProviderId && providers.length > 0
-            ? providers.find((p: LLMProviderConfig) => p.id === clientProviderId)
-            : null;
+          // The provider the layers above actually chose, a wake-up or room
+          // model's own provider included (lib/client-provider.ts).
+          const activeProvider = providerForClient(activeProviderId, providers);
 
           if (activeProvider?.type === 'anthropic' && activeProvider.apiKey) {
             const { AnthropicClient } = await import('@/lib/anthropic-client');
