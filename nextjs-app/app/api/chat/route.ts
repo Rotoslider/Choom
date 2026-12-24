@@ -247,6 +247,11 @@ export async function POST(request: NextRequest) {
       ...(choom.llmEndpoint && { endpoint: choom.llmEndpoint }),
     };
 
+    // Anthropic prompt cache: an hour while Donny is talking with her (his messages come
+    // minutes apart, past the 5-minute default, so every message re-wrote her whole prompt);
+    // 5 minutes for wake-ups, rooms, notes and jobs (lib/anthropic-client.ts, 2026-12-24).
+    llmSettings.promptCacheTtl = (userInitiated && !isNote && !isHeartbeat && !isGroupTurn && !isDelegation) ? '1h' : '5m';
+
     // Settings hierarchy trace
     console.log(`\n⚙️  Settings Hierarchy for "${choom.name}":`);
     console.log(`   Layer 1 (defaults): model=${defaultLLMSettings.model}, endpoint=${defaultLLMSettings.endpoint}`);

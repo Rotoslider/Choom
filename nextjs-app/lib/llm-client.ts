@@ -51,8 +51,12 @@ export interface TokenUsageData {
   prompt_tokens: number;
   completion_tokens: number;
   total_tokens: number;
-  /** Prompt tokens served from the provider's cache (OpenAI's shape; the Anthropic adapter fills it too). */
-  prompt_tokens_details?: { cached_tokens?: number };
+  /** Prompt tokens served from the provider's cache (OpenAI's shape; the Anthropic adapter fills it too).
+   *  cache_write_tokens: written to the cache (Anthropic, and OpenRouter for models that bill writes);
+   *  cache_write_1h_tokens: the part written for an hour (Anthropic). */
+  prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number; cache_write_1h_tokens?: number };
+  /** What the provider charged for this call in USD (OpenRouter sends it with every reply). */
+  cost?: number;
 }
 
 export interface ChatCompletionChunk {

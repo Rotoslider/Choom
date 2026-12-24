@@ -212,6 +212,8 @@ export interface LLMSettings {
   reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'; // see LLMModelProfile.reasoningEffort
   replyInReasoning?: boolean; // see LLMModelProfile.replyInReasoning
   toolExposure?: 'full' | 'skills'; // see LLMModelProfile.toolExposure
+  /** Anthropic prompt-cache lifetime for this turn: '1h' while Donny talks with her, else 5 minutes (lib/anthropic-client.ts). */
+  promptCacheTtl?: '5m' | '1h';
   // Planner model — optional fast model for plan creation (JSON generation)
   plannerModel?: string;
   plannerEndpoint?: string;

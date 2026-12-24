@@ -14,6 +14,7 @@
 import type { LLMSettings, ToolDefinition, ToolCall } from './types';
 import { openRouterAttributionHeaders } from './utils';
 import type { ChatMessage, ChatCompletionChunk, TokenUsageData } from './llm-client';
+import { TURN_CONTEXT_HEADER } from './prompt-echo';
 
 interface AnthropicTool {
   name: string;
@@ -30,8 +31,14 @@ interface AnthropicMessage {
   content: string | AnthropicContentBlock[];
 }
 
+export interface CacheControl {
+  type: 'ephemeral';
+  ttl?: '5m' | '1h';
+}
+
 export interface AnthropicContentBlock {
   type: 'text' | 'tool_use' | 'tool_result' | 'thinking' | 'redacted_thinking';
+  cache_control?: CacheControl;
   text?: string;
   id?: string;
   name?: string;
@@ -169,21 +176,74 @@ interface AnthropicUsage {
   output_tokens?: number;
   cache_read_input_tokens?: number;
   cache_creation_input_tokens?: number;
+  /** Cache writes split by lifetime; the two add up to cache_creation_input_tokens. */
+  cache_creation?: { ephemeral_5m_input_tokens?: number; ephemeral_1h_input_tokens?: number };
 }
 
-/** Anthropic counts cached prompt tokens apart from input_tokens; the loop wants them in the prompt total. */
+/**
+ * Anthropic counts cached prompt tokens apart from input_tokens; the loop wants them in the prompt total.
+ * Cache writes are kept too (and the 1-hour share), since they are billed at 1.25x or 2x the input price.
+ */
 export function usageFromAnthropic(u: AnthropicUsage | undefined): TokenUsageData | undefined {
   if (!u) return undefined;
   const cacheRead = u.cache_read_input_tokens || 0;
-  const prompt = (u.input_tokens || 0) + cacheRead + (u.cache_creation_input_tokens || 0);
+  const cacheWrite = u.cache_creation_input_tokens || 0;
+  const prompt = (u.input_tokens || 0) + cacheRead + cacheWrite;
   const completion = u.output_tokens || 0;
   if (!prompt && !completion) return undefined;
+  const write1h = u.cache_creation?.ephemeral_1h_input_tokens || 0;
   return {
     prompt_tokens: prompt,
     completion_tokens: completion,
     total_tokens: prompt + completion,
-    prompt_tokens_details: { cached_tokens: cacheRead },
+    prompt_tokens_details: {
+      cached_tokens: cacheRead,
+      ...(cacheWrite ? { cache_write_tokens: cacheWrite } : {}),
+      ...(write1h ? { cache_write_1h_tokens: write1h } : {}),
+    },
   };
+}
+
+/**
+ * Prompt-cache breakpoints for one request (2026-12-24).
+ *
+ * Top-level automatic caching alone (one breakpoint at the very end) is read back only
+ * inside one turn: the end of a turn's last request is never a prefix of the next turn,
+ * whose history no longer carries the "[Context for this turn" block or that turn's
+ * rounds. Measured Dec 23-24: every first call of Genesis's 38 Opus messages read 0
+ * cached, even 2 minutes apart with the same system prompt and tools. So two more marks
+ * at places that stay put from one message to the next:
+ *   1. the end of the system prompt (tools + system), and
+ *   2. the end of the saved chat: the message just before this turn's own message (the
+ *      one carrying TURN_CONTEXT_HEADER). In her next message that same point is a few
+ *      blocks back, inside the 20-block lookback, so the whole history is read, not written.
+ * Both carry `long` (an hour while Donny talks with her); the automatic one at the end
+ * stays 5 minutes, and 1-hour marks must come before 5-minute ones, as they do here.
+ * Every message's content is sent as blocks so a message renders the same whether or
+ * not it carries the mark. Returns the index of the marked message, or -1.
+ */
+export function markCacheBreakpoints(messages: AnthropicMessage[], long: CacheControl): number {
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (typeof m.content === 'string') messages[i] = { ...m, content: [{ type: 'text', text: m.content }] };
+  }
+  let turn = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== 'user') continue;
+    const blocks = m.content as AnthropicContentBlock[];
+    if (blocks.some(b => b.type === 'text' && (b.text || '').includes(TURN_CONTEXT_HEADER))) { turn = i; break; }
+  }
+  if (turn <= 0) return -1;
+  const prev = messages[turn - 1];
+  const blocks = [...(prev.content as AnthropicContentBlock[])];
+  for (let j = blocks.length - 1; j >= 0; j--) {
+    if (blocks[j].type === 'thinking' || blocks[j].type === 'redacted_thinking') continue;
+    blocks[j] = { ...blocks[j], cache_control: long };
+    messages[turn - 1] = { ...prev, content: blocks };
+    return turn - 1;
+  }
+  return -1;
 }
 
 function finishReasonFor(stopReason: string | undefined): string {
@@ -391,7 +451,12 @@ export class AnthropicClient {
 
     const betas: string[] = [];
     if (official) {
-      // Cache the whole prompt: each tool-loop round re-reads it at a tenth of the price or less
+      // Prompt cache: marks at the end of the system prompt and of the saved chat (an hour
+      // while Donny talks with her), and the automatic one at the end for this turn's own
+      // rounds (5 minutes). See markCacheBreakpoints.
+      const long: CacheControl = this.settings.promptCacheTtl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
+      if (system) body.system = [{ type: 'text', text: system, cache_control: long }];
+      markCacheBreakpoints(anthropicMessages, long);
       body.cache_control = { type: 'ephemeral' };
       if (traits.serverFallback) {
         // A safety-classifier decline is answered by the model Anthropic recommends instead of nothing

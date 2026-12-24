@@ -122,7 +122,7 @@ describe('request body', () => {
     expect(b.fallbacks).toBe('default');
     expect(b.thinking).toEqual({ type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } });
     expect(b.max_tokens).toBe(32000);
-    expect(b.system).toBe('You are Genesis.');
+    expect(b.system).toEqual([{ type: 'text', text: 'You are Genesis.', cache_control: { type: 'ephemeral' } }]);
     expect(headers[0]['anthropic-beta']).toBe('server-side-fallback-2026-07-01,thinking-binding-controls-2026-08-01');
   });
 
@@ -154,7 +154,7 @@ describe('request body', () => {
     ], TOOLS));
     const msgs = bodies[0].messages as { role: string; content: unknown }[];
     expect(msgs.map(m => m.role)).toEqual(['user', 'assistant', 'user']);
-    expect(msgs[2].content).toBe('Continue.');
+    expect(msgs[2].content).toEqual([{ type: 'text', text: 'Continue.' }]);
   });
 
   it('chat() (non-streaming) uses the same rules', async () => {
@@ -183,7 +183,7 @@ describe('stream', () => {
     expect(toolChunks[1]).toMatchObject({ index: 0, function: { arguments: '{"city":"Tokyo"}' } });
     const last = chunks[chunks.length - 1];
     expect(last.choices[0].finish_reason).toBe('tool_calls');
-    expect(last.usage).toEqual({ prompt_tokens: 2504, completion_tokens: 90, total_tokens: 2594, prompt_tokens_details: { cached_tokens: 2400 } });
+    expect(last.usage).toEqual({ prompt_tokens: 2504, completion_tokens: 90, total_tokens: 2594, prompt_tokens_details: { cached_tokens: 2400, cache_write_tokens: 100 } });
   });
 
   it('sends the thinking block back with the tool call on the next round', async () => {
@@ -252,6 +252,58 @@ describe('withReplayedThinking', () => {
   it('no text, no text block', () => {
     const out = withReplayedThinking([t('1'), { type: 'text' }, { type: 'tool_use' }], '', [use]);
     expect(out.map(b => b.signature ?? b.type)).toEqual(['1', 'tool_use']);
+  });
+});
+
+describe('prompt cache marks (2026-12-24)', () => {
+  const CTX = '[Context for this turn, from the app — not something Donny said]\nTime: 9:30\n[End of context]\n\n';
+  const HISTORY: ChatMessage[] = [
+    { role: 'system', content: 'You are Genesis.' },
+    { role: 'user', content: 'Good morning' },
+    { role: 'assistant', content: 'Morning! The coffee is on.' },
+    { role: 'user', content: CTX + 'What is on today?' },
+  ];
+  type Block = { type: string; text?: string; cache_control?: unknown };
+  type Msg = { role: string; content: Block[] };
+
+  it("while Donny talks with her: system and the saved chat's end are kept for an hour, the end for 5 minutes", async () => {
+    await drain(client('claude-opus-5-5', 'https://api.anthropic.com', { promptCacheTtl: '1h' }).streamChat(HISTORY, TOOLS));
+    const b = bodies[0];
+    const hour = { type: 'ephemeral', ttl: '1h' };
+    expect(b.system).toEqual([{ type: 'text', text: 'You are Genesis.', cache_control: hour }]);
+    const msgs = b.messages as Msg[];
+    expect(msgs[1].content).toEqual([{ type: 'text', text: 'Morning! The coffee is on.', cache_control: hour }]);
+    expect(msgs[2].content[0].cache_control).toBeUndefined();
+    expect(b.cache_control).toEqual({ type: 'ephemeral' });
+  });
+
+  it('the next message renders the same saved chat, so the earlier mark is a prefix of it', async () => {
+    const c = client('claude-opus-5-5', 'https://api.anthropic.com', { promptCacheTtl: '1h' });
+    await drain(c.streamChat(HISTORY, TOOLS));
+    const next: ChatMessage[] = [
+      ...HISTORY.slice(0, 3),
+      { role: 'user', content: 'What is on today?' },
+      { role: 'assistant', content: 'The vet at 3.' },
+      { role: 'user', content: CTX + 'Thanks' },
+    ];
+    await drain(c.streamChat(next, TOOLS));
+    const strip = (m: Msg) => ({ role: m.role, content: m.content.map(({ cache_control: _cc, ...rest }) => rest) });
+    const first = (bodies[0].messages as Msg[]).slice(0, 2).map(strip);
+    const second = (bodies[1].messages as Msg[]).slice(0, 2).map(strip);
+    expect(second).toEqual(first);
+    expect((bodies[1].messages as Msg[])[3].content[0].cache_control).toEqual({ type: 'ephemeral', ttl: '1h' });
+  });
+
+  it('wake-ups and rooms: the same marks, 5 minutes; no turn context, no history mark', async () => {
+    await drain(client('claude-opus-5-5', 'https://api.anthropic.com', { promptCacheTtl: '5m' }).streamChat(HISTORY, TOOLS));
+    expect((bodies[0].messages as Msg[])[1].content[0].cache_control).toEqual({ type: 'ephemeral' });
+    await drain(client('claude-opus-5-5').streamChat(USER, TOOLS));
+    expect((bodies[1].messages as Msg[]).every(m => m.content.every(x => !x.cache_control))).toBe(true);
+  });
+
+  it('cache writes are counted, with the hour part', () => {
+    expect(usageFromAnthropic({ input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 50, cache_creation: { ephemeral_5m_input_tokens: 20, ephemeral_1h_input_tokens: 30 }, output_tokens: 5 }))
+      .toEqual({ prompt_tokens: 160, completion_tokens: 5, total_tokens: 165, prompt_tokens_details: { cached_tokens: 100, cache_write_tokens: 50, cache_write_1h_tokens: 30 } });
   });
 });
 
