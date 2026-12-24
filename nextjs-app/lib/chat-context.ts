@@ -13,6 +13,7 @@ import { MemoryClient } from '@/lib/memory-client';
 import { WeatherService } from '@/lib/weather-service';
 import { homeStationWeather } from '@/lib/home-station';
 import { growthJournalPath } from '@/lib/growth-journal';
+import { pageBlock, boardBlock } from '@/lib/own-page';
 import { HomeAssistantService, type HomeAssistantSettings } from '@/lib/homeassistant-service';
 import { getTimeContext, formatTimeContextForPrompt } from '@/lib/time-context';
 import { getOwnerIdentity } from '@/lib/owner';
@@ -39,6 +40,8 @@ export interface ChoomContextParams {
   // prompt. Auto-recall skips that stretch (it would hand back the lines just
   // above the new message); older parts of the same conversation stay in.
   recallSkipSince?: number;
+  /** A wake-up (heartbeat / her own follow-up): her board leads the turn's context. */
+  isWakeUp?: boolean;
 }
 
 // Auto-recall drops conversation-index hits the reranker scores below this
@@ -54,6 +57,8 @@ export interface ChoomContext {
   homeAssistantInfo: string;
   recentImagesInfo: string;
   growthInfo: string;
+  /** Her board, on wake-ups ('' otherwise or when she keeps none). */
+  boardInfo: string;
   autoMemoriesInfo: string;
   crossSessionInfo: string;
 }
@@ -61,7 +66,7 @@ export interface ChoomContext {
 export async function buildChoomContext(params: ChoomContextParams): Promise<ChoomContext> {
   const {
     choom, choomId, chatId, message, settings, weatherSettings,
-    memoryClient, memoryCompanionId, isGroupTurn, groupRoomId, recallSkipSince,
+    memoryClient, memoryCompanionId, isGroupTurn, groupRoomId, recallSkipSince, isWakeUp,
   } = params;
     // Build time context
     const timeContext = getTimeContext('America/Denver');
@@ -126,11 +131,10 @@ export async function buildChoomContext(params: ChoomContextParams): Promise<Cho
       console.error('   ⚠️  Recent images fetch FAILED:', error instanceof Error ? error.message : 'Unknown error');
     }
 
-    // --- Personality Growth Journal (Presence Engine) ---
-    // Read the Choom's growth journal from their home project folder if it exists.
-    // This file is maintained by the Choom during sibling conversations and reflections.
-    let growthInfo = '';
-    try {
+    // --- Her page (lib/own-page.ts); until she writes one, her growth journal's tail ---
+    let growthInfo = pageBlock(WORKSPACE_ROOT, choom.name);
+    if (growthInfo) console.log(`   📄 Her page loaded for ${choom.name} (${growthInfo.length} chars)`);
+    else try {
       const growthRel = growthJournalPath(WORKSPACE_ROOT, choom.name);
       const growthPath = path.join(WORKSPACE_ROOT, growthRel);
       if (fs.existsSync(growthPath)) {
@@ -145,6 +149,10 @@ export async function buildChoomContext(params: ChoomContextParams): Promise<Cho
     } catch {
       // No growth journal yet — that's fine
     }
+
+    // Her board leads a wake-up's context: where things stand, as she last wrote it.
+    const boardInfo = isWakeUp && !isGroupTurn ? boardBlock(WORKSPACE_ROOT, choom.name) : '';
+    if (boardInfo) console.log(`   📋 Her board loaded for ${choom.name} (${boardInfo.length} chars)`);
 
     // --- Auto-recalled long-term memories (cross-session continuity) ---
     // Every turn (web, Signal, group room, heartbeat, delegation) semantically
@@ -341,6 +349,6 @@ export async function buildChoomContext(params: ChoomContextParams): Promise<Cho
     }
   return {
     timeInfo, weatherInfo, homeAssistantInfo, recentImagesInfo,
-    growthInfo, autoMemoriesInfo, crossSessionInfo,
+    growthInfo, boardInfo, autoMemoriesInfo, crossSessionInfo,
   };
 }

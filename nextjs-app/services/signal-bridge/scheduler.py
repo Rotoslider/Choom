@@ -2078,12 +2078,14 @@ Be practical. Only work on things that can actually be accomplished with the too
                 if not from_studio and not from_job and not from_house:
                     awareness_parts.append(
                         "Before your task, ground yourself in recent context — in ONE round if you can. "
+                        "If your board is in this turn's context, start from it. "
                         "The task below is a note YOU wrote earlier: it says what was true THEN, and things "
                         "change (a package lands, a plan moves, Donny finishes what he owed). For EACH thing it "
-                        "assumes — a delivery, an appointment, a plan, a project step — call search_memories for "
-                        "that one thing on its own, e.g. search_memories(\"canvas\"): one short search per "
-                        "thing, all in the same round. Your newest memory beats the note — if they disagree, the "
-                        "note is out of date: act on the memory, and never copy the note's old facts into new notes. "
+                        "assumes that your board doesn't already settle — a delivery, an appointment, a plan, a "
+                        "project step — call search_memories for that one thing on its own, e.g. "
+                        "search_memories(\"canvas\"): one short search per thing, all in the same round. Newer "
+                        "beats older: your board or your newest memory beats the note — if they disagree, the "
+                        "note is out of date: act on the newer one, and never copy the note's old facts into new notes. "
                         "Alongside those, call whatever else the task needs: get_weather, get_calendar_events, "
                         "ha_get_home_status, check_inbox (what your sisters or Donny left for you), "
                         "workspace_list_files. If tool results already appear below this message, that IS your "

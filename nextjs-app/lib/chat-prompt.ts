@@ -21,6 +21,8 @@ export interface SystemPromptParams {
   homeAssistantInfo: string;
   recentImagesInfo: string;
   growthInfo: string;
+  /** Her board (lib/own-page.ts), on wake-ups. */
+  boardInfo?: string;
   autoMemoriesInfo: string;
   crossSessionInfo: string;
   isGroupTurn: boolean;
@@ -52,11 +54,11 @@ export interface SystemPromptParams {
  * the newest message, after the history.
  */
 export function buildTurnContext(params: Pick<SystemPromptParams,
-  'timeInfo' | 'weatherInfo' | 'homeAssistantInfo' | 'recentImagesInfo' | 'autoMemoriesInfo' | 'crossSessionInfo'
+  'timeInfo' | 'weatherInfo' | 'homeAssistantInfo' | 'recentImagesInfo' | 'autoMemoriesInfo' | 'crossSessionInfo' | 'boardInfo'
 > & { skillDetails?: string }): string {
   const body = [
     params.timeInfo ? `## CURRENT TIME\n${params.timeInfo.trim()}` : '',
-    params.weatherInfo, params.homeAssistantInfo, params.recentImagesInfo,
+    params.boardInfo, params.weatherInfo, params.homeAssistantInfo, params.recentImagesInfo,
     params.crossSessionInfo, params.autoMemoriesInfo, params.skillDetails,
   ].map(s => (s || '').trim()).filter(Boolean).join('\n\n');
   if (!body) return '';
@@ -84,7 +86,7 @@ export function buildSystemPrompt(params: SystemPromptParams): string {
 ${projectNameNote}
 ${ownerInfo}
 ${growthInfo}${inSystem ? `${crossSessionInfo}${autoMemoriesInfo}` : turnContextNote}
-${inSystem ? `${timeInfo}${weatherInfo}${homeAssistantInfo}${recentImagesInfo}` : ''}
+${inSystem ? `${timeInfo}${params.boardInfo ? `\n\n${params.boardInfo}` : ''}${weatherInfo}${homeAssistantInfo}${recentImagesInfo}` : ''}
 
 ## USING YOUR TOOLS
 When something needs doing (looking something up, checking a sensor, turning something on, saving, making a picture), do it with a function call. Writing "let me check…" without the call does nothing.

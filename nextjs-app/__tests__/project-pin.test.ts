@@ -159,8 +159,9 @@ describe('activeProjectNote', () => {
     expect(note).not.toContain('tower_cam/growth_journal.md');
   });
 
-  it('names the journal where she really keeps it (Genesis moved hers into journal/)', () => {
-    const g = activeProjectNote('hologram_tower', 'Genesis', '', 'selfies_genesis/journal/growth_journal.md');
-    expect(g).toContain('(`selfies_genesis/journal/growth_journal.md`)');
+  it('carries what the app says about her own files (her page, her board, her journals)', () => {
+    const g = activeProjectNote('hologram_tower', 'Genesis', '', 'Your own files: your page (`selfies_genesis/my_page.md`).');
+    expect(g).toContain('Your own folder is `selfies_genesis/`. Your own files: your page (`selfies_genesis/my_page.md`).');
+    expect(g).not.toContain('growth_journal.md');
   });
 });

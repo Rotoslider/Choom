@@ -6,6 +6,7 @@ import { WorkspaceService } from '@/lib/workspace-service';
 import ImageAnalysisHandler from '@/skills/core/image-analysis/handler';
 import { ProjectService } from '@/lib/project-service';
 import { asksForNewProject, chosenProject, pinChatProject } from '@/lib/project-pin';
+import { ownFileLimit, overLimitMessage } from '@/lib/own-page';
 // Canonical workspace write policy — do NOT shadow it with a local copy.
 // A stale private list here silently blocked .lisp writes (Genesis, 2026-08-25)
 // even though lib/config.ts allowed them.
@@ -195,6 +196,11 @@ export default class WorkspaceFilesHandler extends BaseSkillHandler {
           appendedTo = existing.length;
           toWrite = existing + (existing && !existing.endsWith('\n') && content ? '\n' : '') + content;
         } catch { /* no file yet */ }
+      }
+      // Her page and her board stay short (lib/own-page.ts): refuse, and say why, rather than cut.
+      const limit = ownFileLimit(sanitizedPath);
+      if (limit && toWrite.trim().length > limit.max) {
+        return this.error(toolCall, overLimitMessage(limit.what, toWrite.trim().length, limit.max, appendedTo !== null));
       }
       // A new file whose name already exists elsewhere is often a second copy
       // of a shared file: where a file lands follows the room or project she
