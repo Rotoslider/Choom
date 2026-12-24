@@ -1,0 +1,10 @@
+# Lets the desktop user reset the kitchen screen's USB touch controller (wch.cn "TouchScreen", 27c0:0859).
+# tools/touch_guard.py does when the controller reports a touch that never lifts (Dec 24 2026: it went on
+# sending that touch 113 times a second and took no notice of real fingers). A reset is the same as
+# unplugging it and plugging it in again.
+# Install (once):
+#   sudo cp ~/projects/Choom-portrait/hologram/tools/udev/70-choom-touch-reset.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules
+#   sudo udevadm trigger --subsystem-match=usb --attr-match=idVendor=27c0
+# Another touch screen: put its ID from lsusb (vendor:product) in place of 27c0:0859.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="27c0", ATTR{idProduct}=="0859", GROUP="plugdev", MODE="0664"

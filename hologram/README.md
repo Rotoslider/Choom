@@ -207,6 +207,23 @@ in bed throws short ghost readings there), and goes dark five minutes after you 
 most 20 times a second. GNOME blanks every screen together, so while the desk screens are dark it is
 too; a screen of its own would need its own small computer.
 
+On X11 a finger on any touch screen also drives the desk's one mouse pointer, so a touch that never
+lifts holds the mouse: on December 24 2026 the panel reported a touch at its bottom edge for eight
+minutes and clicks at the desk landed in the wrong window. `tools/touch_guard.py` (started by
+`launch.sh`; `HOLOGRAM_TOUCH_GUARD=0` leaves it out) ends any touch held longer than 8 seconds by
+switching the touch device off and on in X, and writes every touch to `touch.log`: when, how long and
+where on the panel. By hand: `xinput list` for the device number, then `xinput disable <number>`.
+
+The panel's touch controller itself stays stuck on such a touch and takes no notice of real fingers
+until it loses power, which happens each time the screens sleep and wake. A USB reset
+(`tools/touch_guard.py --reset`, allowed by `tools/udev/70-choom-touch-reset.rules`) was tried and did
+not free it. `touch.log` says when the controller stuck and when it was quiet again, so a touch screen
+that does nothing can be looked up there first.
+
+A touch also takes the pointer to the touched spot and leaves it there, out of sight from the desk. The
+guard puts it back where it last was on the other screens as soon as the last finger has lifted
+(`TOUCH_GUARD_POINTER=0` turns that off).
+
 `~/.config/choom-hologram/kitchen.json` names the Home Assistant entities, and the screen can switch
 only the lights listed there:
 

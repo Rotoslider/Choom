@@ -39,6 +39,7 @@ stop_all() {
   pkill -f -- "$DIR/tower_ears.py" || true
   pkill -f -- "$DIR/tower_eyes.py" || true
   pkill -f -- "$DIR/tools/layout.py --watch" || true
+  pkill -f -- "$DIR/tools/touch_guard.py" || true
   pkill -f -- "pw-record --rate (16000|48000) --channels 1 --format s16 -" || true  # its recorder
   # Hand the voice back to the browsers right away instead of waiting for the heartbeat to lapse.
   curl -s -m 3 -X POST -H 'Content-Type: application/json' -d '{"voice":false}' \
@@ -92,6 +93,11 @@ stop_all
 # Keeps the monitors in place for as long as the glass is up (see tools/layout.py).
 if [[ "${HOLOGRAM_LAYOUT:-1}" != 0 ]]; then
   setsid nohup python3 "$DIR/tools/layout.py" --watch >> "$(logto layout.log)" 2>&1 < /dev/null &
+fi
+# A touch that never lifts holds the desk's mouse (the kitchen screen, Dec 24 2026); this ends it and
+# lists every touch in touch.log (see tools/touch_guard.py). HOLOGRAM_TOUCH_GUARD=0 leaves it out.
+if [[ "${HOLOGRAM_TOUCH_GUARD:-1}" != 0 ]]; then
+  setsid nohup python3 "$DIR/tools/touch_guard.py" >> "$(logto touch.log)" 2>&1 < /dev/null &
 fi
 sleep 0.5
 nohup python3 "$DIR/server.py" --port "$PORT" >> "$(logto server.log)" 2>&1 &
