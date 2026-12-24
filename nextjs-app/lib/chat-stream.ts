@@ -599,6 +599,11 @@ export async function runChatTurn(params: ChatTurnParams): Promise<void> {
                 savedTokens: Math.round(compressionSavedChars / 4),
                 // null when the provider didn't report cache hits (LM Studio).
                 cachedPromptTokens: loop.cacheReported && !isEstimated ? loop.totalCachedPromptTokens : null,
+                // Cost (2026-12-24, lib/model-prices.ts): cache writes and what the turn cost.
+                cacheWriteTokens: isEstimated ? null : loop.totalCacheWriteTokens,
+                cacheWrite1hTokens: isEstimated ? null : loop.totalCacheWrite1hTokens,
+                costUsd: isEstimated ? null : loop.totalCostUsd,
+                costSource: isEstimated ? 'estimated' : loop.costSource,
                 iterations: iteration,
                 toolCalls: allToolCalls.length,
                 toolNames: allToolCalls.length > 0 ? JSON.stringify(allToolCalls.map(t => t.name)) : null,
@@ -607,7 +612,7 @@ export async function runChatTurn(params: ChatTurnParams): Promise<void> {
               },
             }).catch(err => console.warn('[TokenUsage] Write failed:', err instanceof Error ? err.message : err));
             if (totalTok > 0) {
-              console.log(`   📊 ${choomTag} Tokens: ${finalPromptTokens.toLocaleString()} prompt${loop.cacheReported ? ` (${loop.totalCachedPromptTokens.toLocaleString()} cached)` : ''} + ${finalCompletionTokens.toLocaleString()} completion = ${totalTok.toLocaleString()} total${isEstimated ? ' (estimated)' : ''}`);
+              console.log(`   📊 ${choomTag} Tokens: ${finalPromptTokens.toLocaleString()} prompt${loop.cacheReported ? ` (${loop.totalCachedPromptTokens.toLocaleString()} cached${loop.totalCacheWriteTokens ? `, ${loop.totalCacheWriteTokens.toLocaleString()} written` : ''})` : ''} + ${finalCompletionTokens.toLocaleString()} completion = ${totalTok.toLocaleString()} total${isEstimated ? ' (estimated)' : ''}${!isEstimated && loop.totalCostUsd !== null && loop.costSource !== 'free' ? ` — $${loop.totalCostUsd.toFixed(4)} (${loop.costSource})` : ''}`);
             }
             if (compressionSavedChars > 0) {
               console.log(`   🗜️  ${choomTag} Tool-output compression saved ~${Math.round(compressionSavedChars / 4).toLocaleString()} tokens (${compressionSavedChars.toLocaleString()} chars trimmed from stale re-sends)`);

@@ -211,6 +211,10 @@ model TokenUsage {
   totalTokens      Int      @default(0) // Total tokens (prompt + completion)
   savedTokens      Int      @default(0) // Est. tokens trimmed by tool-output compression (counterfactual)
   cachedPromptTokens Int? // Of promptTokens, served from the provider's prompt cache (null = provider didn't report it)
+  cacheWriteTokens   Int? // Of promptTokens, written to the prompt cache (Anthropic; OpenRouter for models that bill writes)
+  cacheWrite1hTokens Int? // Of those, written for an hour (Anthropic, while Donny talks with her)
+  costUsd            Float? // What the request cost in USD, each call at its own model (lib/model-prices.ts); null = unknown or older row
+  costSource         String? // provider (OpenRouter's figure) | prices (price list) | free (local) | mixed | unknown | estimated
   iterations       Int      @default(1) // Agentic loop iterations
   toolCalls        Int      @default(0) // Number of tool calls in request
   toolNames        String? // JSON array of tool names used

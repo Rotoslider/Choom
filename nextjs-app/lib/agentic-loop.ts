@@ -54,6 +54,7 @@ import { type ToolContext, executeToolCall, executeToolCallViaSkills } from '@/l
 import { dropStaleReads, dropUndoneChanges } from '@/lib/tool-dedup';
 import { promptEcho, promptLines, PROMPT_ECHO_NOTE } from '@/lib/prompt-echo';
 import { emptyArgsError } from '@/lib/tool-arg-repair';
+import { callCost, priceKind, refreshPricesIfStale } from '@/lib/model-prices';
 import { failureKey, targetOfFailureKey, toolOfFailureKey } from '@/lib/tool-failure-key';
 import type { LLMSettings, ToolCall, ToolResult, ToolDefinition, LLMProviderConfig, LLMModelProfile } from '@/lib/types';
 import type { Choom, Chat, Message } from '@prisma/client';
@@ -132,6 +133,13 @@ export interface LoopOutcome {
   /** Prompt tokens served from the provider's cache; only meaningful when cacheReported. */
   totalCachedPromptTokens: number;
   cacheReported: boolean;
+  /** Prompt tokens written to the cache (and the 1-hour part), summed over the turn's calls. */
+  totalCacheWriteTokens: number;
+  totalCacheWrite1hTokens: number;
+  /** What the turn cost in USD, each call priced at its own model (lib/model-prices.ts); null if a call had no price. */
+  totalCostUsd: number | null;
+  /** provider (OpenRouter's figures) | prices (price list) | free (local) | mixed | unknown */
+  costSource: string;
   llmMsTotal: number;
   llmPrefillMsTotal: number;
   llmCallCount: number;
@@ -453,6 +461,14 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
           let maxPromptTokens = 0;
           let totalCachedPromptTokens = 0;
           let cacheReported = false;
+          // Cost (2026-12-24): each call is priced at the model that answered it, so a turn
+          // that fell back from one model to another is billed at each one's price.
+          let totalCacheWriteTokens = 0;
+          let totalCacheWrite1hTokens = 0;
+          let totalCostUsd = 0;
+          let costUnknown = false;
+          const costSources = new Set<string>();
+          refreshPricesIfStale();
           // Per-phase wall-clock (C-11): a 17-minute 2-iteration request is
           // undiagnosable from durationMs alone. llmMsTotal counts time inside
           // LLM streaming calls — failed calls and fallback attempts included,
@@ -974,12 +990,23 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
             // attempt supplied this iteration's reply; the post-stream parsing
             // below reads captured tool-call blocks and finish_reason from it.
             let stream = newStreamState();
-            const countUsage = (st: StreamState) => {
+            const countUsage = (st: StreamState, who: { model: string; endpoint?: string | null; providerId?: string | null }) => {
               totalPromptTokens += st.usage.promptTokens;
               totalCompletionTokens += st.usage.completionTokens;
               maxPromptTokens = Math.max(maxPromptTokens, st.usage.maxPromptTokens);
               totalCachedPromptTokens += st.usage.cachedPromptTokens;
               cacheReported = cacheReported || st.usage.cacheReported;
+              totalCacheWriteTokens += st.usage.cacheWriteTokens;
+              totalCacheWrite1hTokens += st.usage.cacheWrite1hTokens;
+              if (st.usage.promptTokens || st.usage.completionTokens || st.usage.providerCostUsd) {
+                const cost = callCost({
+                  promptTokens: st.usage.promptTokens, completionTokens: st.usage.completionTokens,
+                  cachedTokens: st.usage.cachedPromptTokens, cacheWriteTokens: st.usage.cacheWriteTokens, cacheWrite1hTokens: st.usage.cacheWrite1hTokens,
+                }, { model: who.model, kind: priceKind(who.endpoint, who.providerId) }, st.usage.providerCostUsd);
+                costSources.add(cost.source);
+                if (cost.usd === null) costUnknown = true;
+                else totalCostUsd += cost.usd;
+              }
               // Per call, so a cold first call shows apart from the warm ones after it.
               if (st.usage.promptTokens) {
                 console.log(`   💾 ${choomTag} call prompt ${st.usage.promptTokens.toLocaleString()}${st.usage.cacheReported ? `, ${st.usage.cachedPromptTokens.toLocaleString()} cached` : ''}${st.servedBy ? ` (${st.servedBy})` : ''}`);
@@ -996,7 +1023,7 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
                 send, bufferForDedup, choomTag,
               });
               recordLlmCall(stream.callStart, stream.firstChunkAt);
-              countUsage(stream);
+              countUsage(stream, { model: llmSettings.model, endpoint: llmSettings.endpoint, providerId: resolvedProvider });
               iterationContent = stripDsmlMarkup(stream.content);
               // Empty response guard: model returned 200 OK but streamed 0 content
               // and no tool calls. Treat this the same as a timeout so the fallback
@@ -1089,7 +1116,7 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
               // The failed call's wall-clock still counts — it's time the user waited.
               // (The reader has already aborted the dead stream and cleared its timers.)
               recordLlmCall(stream.callStart, stream.firstChunkAt);
-              countUsage(stream);
+              countUsage(stream, { model: llmSettings.model, endpoint: llmSettings.endpoint, providerId: resolvedProvider });
               iterationContent = stream.content;
               const errMsg = timeoutError instanceof Error ? timeoutError.message : String(timeoutError);
               console.warn(`   ⚠️  LLM response error on iteration ${iteration}: ${errMsg}`);
@@ -1174,8 +1201,11 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
                   // Fresh state per attempt: a failed attempt's partial content
                   // and tool-call deltas never leak into the next one.
                   const fbStream = newStreamState();
+                  const fbWho: { model: string; endpoint?: string | null; providerId?: string | null } = { model: fb.model, providerId: fb.providerId };
                   try {
                     const { client: fbClient, settings: fbSettings } = await createClientForFallback(fb);
+                    fbWho.model = fbSettings.model || fb.model;
+                    fbWho.endpoint = fbSettings.endpoint;
                     // Fallback timeout: same three-phase policy as the primary, via
                     // the same reader. Note the fallback classifies on `!fb.providerId`
                     // (a fallback with no provider is the local default), not
@@ -1204,7 +1234,7 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
                       send, bufferForDedup, choomTag, attemptLabel: 'Fallback ',
                     });
                     recordLlmCall(fbStream.callStart, fbStream.firstChunkAt);
-                    countUsage(fbStream);
+                    countUsage(fbStream, fbWho);
 
                     // Empty-response guard, mirroring the primary's. A fallback
                     // that streamed nothing is a FAILED fallback — throw so the
@@ -1276,7 +1306,7 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
                     // callStart is 0 when createClientForFallback threw before the
                     // stream started — nothing to record then.
                     if (fbStream.callStart) recordLlmCall(fbStream.callStart, fbStream.firstChunkAt);
-                    countUsage(fbStream);
+                    countUsage(fbStream, fbWho);
                     const fbErrMsg = fbError instanceof Error ? fbError.message : String(fbError);
                     console.warn(`   ⚠️  ${choomTag} Fallback #${fbIdx + 1} (${fb.label}) also failed: ${fbErrMsg}`);
                     fallbackAttempt = fbIdx + 1;
@@ -3293,6 +3323,12 @@ export async function runAgenticLoop(params: AgenticLoopParams): Promise<LoopOut
   return {
     iteration, maxIterations, fullContent, allToolCalls, resolvedProvider,
     totalPromptTokens, totalCompletionTokens, maxPromptTokens, totalCachedPromptTokens, cacheReported,
+    totalCacheWriteTokens, totalCacheWrite1hTokens,
+    totalCostUsd: costUnknown ? null : totalCostUsd,
+    costSource: costUnknown ? 'unknown'
+      : costSources.size === 0 ? 'free'
+      : costSources.has('provider') && costSources.has('prices') ? 'mixed'
+      : costSources.has('prices') ? 'prices' : costSources.has('provider') ? 'provider' : 'free',
     llmMsTotal, llmPrefillMsTotal, llmCallCount, maxLlmCallMs, firstLlmCallAt,
     compressionSavedChars, brokenTools,
   };

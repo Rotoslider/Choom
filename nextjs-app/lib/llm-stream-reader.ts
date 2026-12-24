@@ -54,7 +54,13 @@ export interface StreamState {
   firstChunkAt: number;
   /** cachedPromptTokens: prompt tokens the provider served from its prompt
    *  cache; cacheReported: whether it said at all (0 cached vs not told). */
-  usage: { promptTokens: number; completionTokens: number; maxPromptTokens: number; cachedPromptTokens: number; cacheReported: boolean };
+  usage: {
+    promptTokens: number; completionTokens: number; maxPromptTokens: number; cachedPromptTokens: number; cacheReported: boolean;
+    /** Prompt tokens written to the cache, and the part written for an hour (Anthropic). */
+    cacheWriteTokens: number; cacheWrite1hTokens: number;
+    /** What the provider says it charged (OpenRouter's usage.cost), USD; null when it didn't say. */
+    providerCostUsd: number | null;
+  };
   /** Who served the call, when the endpoint says (OpenRouter names its provider). */
   servedBy?: string;
 }
@@ -65,7 +71,7 @@ export function newStreamState(): StreamState {
     capturedXml: [], capturedJson: [], capturedGemma: [], capturedTagged: [],
     thinkTokensFiltered: false, abortedForRepetition: false,
     callStart: 0, firstChunkAt: 0,
-    usage: { promptTokens: 0, completionTokens: 0, maxPromptTokens: 0, cachedPromptTokens: 0, cacheReported: false },
+    usage: { promptTokens: 0, completionTokens: 0, maxPromptTokens: 0, cachedPromptTokens: 0, cacheReported: false, cacheWriteTokens: 0, cacheWrite1hTokens: 0, providerCostUsd: null },
   };
 }
 
@@ -250,11 +256,22 @@ export async function readLlmStream(st: StreamState, opts: ReadLlmStreamOptions)
         // Prompt-cache hits: OpenAI's (and OpenRouter's) prompt_tokens_details,
         // or DeepSeek's own prompt_cache_hit_tokens. Measured before moving the
         // per-turn context so more of each prompt can be cached (2026-10-29).
-        const u = chunk.usage as { prompt_tokens_details?: { cached_tokens?: number } | null; prompt_cache_hit_tokens?: number };
+        const u = chunk.usage as {
+          prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number; cache_write_1h_tokens?: number } | null;
+          prompt_cache_hit_tokens?: number;
+          cost?: number;
+        };
         const cached = u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens;
         if (typeof cached === 'number') {
           st.usage.cachedPromptTokens += cached;
           st.usage.cacheReported = true;
+        }
+        // Cost (2026-12-24): cache writes are billed above the input price, and OpenRouter
+        // sends what it charged for the call (lib/model-prices.ts).
+        st.usage.cacheWriteTokens += u.prompt_tokens_details?.cache_write_tokens || 0;
+        st.usage.cacheWrite1hTokens += u.prompt_tokens_details?.cache_write_1h_tokens || 0;
+        if (typeof u.cost === 'number' && Number.isFinite(u.cost)) {
+          st.usage.providerCostUsd = (st.usage.providerCostUsd ?? 0) + u.cost;
         }
       }
       if (!chunk.choices || !chunk.choices[0]) continue;

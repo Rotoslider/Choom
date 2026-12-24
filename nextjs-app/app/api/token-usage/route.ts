@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/db';
+import { buildCostReport } from '@/lib/usage-costs';
+import { checkPrices, loadPrices, refreshPricesIfStale } from '@/lib/model-prices';
 
 // =============================================================================
 // GET /api/token-usage?action=entries|stats|by-choom|by-model|by-provider|daily
@@ -55,6 +57,25 @@ export async function GET(req: NextRequest) {
       const end = new Date(dateTo);
       end.setHours(23, 59, 59, 999);
       where.timestamp = { ...(where.timestamp as Record<string, unknown> || {}), lte: end };
+    }
+
+    // Cost report for the usage page (2026-12-24): what each Choom cost and how it breaks out
+    // (lib/usage-costs.ts). Prices are checked in the background when a day old.
+    if (action === 'costs') {
+      const stale = refreshPricesIfStale();
+      const neverChecked = !loadPrices().anthropic.checkedAt && !loadPrices().openrouter.checkedAt;
+      if (stale && neverChecked) await Promise.race([stale, new Promise(r => setTimeout(r, 15_000))]);
+      const rows = await prisma.tokenUsage.findMany({
+        where,
+        select: {
+          id: true, choomId: true, choomName: true, model: true, provider: true, endpoint: true,
+          promptTokens: true, completionTokens: true, cachedPromptTokens: true, cacheWriteTokens: true,
+          cacheWrite1hTokens: true, costUsd: true, costSource: true, iterations: true, toolCalls: true,
+          durationMs: true, source: true, timestamp: true,
+        },
+      });
+      const from = (where.timestamp as { gte?: Date } | undefined)?.gte ?? new Date(0);
+      return NextResponse.json({ success: true, data: buildCostReport(rows, { from }) });
     }
 
     if (action === 'entries') {
@@ -180,5 +201,27 @@ export async function GET(req: NextRequest) {
       { success: false, error: err instanceof Error ? err.message : 'Unknown error' },
       { status: 500 }
     );
+  }
+}
+
+// =============================================================================
+// POST /api/token-usage { action: 'check-prices' }: check both price sources now
+// (the usage page's "Check prices now"; lib/model-prices.ts).
+// =============================================================================
+export async function POST(req: NextRequest) {
+  if (req.headers.get('sec-fetch-site') === 'cross-site') {
+    return NextResponse.json({ success: false, error: 'cross-site request refused' }, { status: 403 });
+  }
+  try {
+    const body = await req.json().catch(() => ({}));
+    if (body?.action !== 'check-prices') {
+      return NextResponse.json({ success: false, error: 'Unknown action' }, { status: 400 });
+    }
+    const file = await checkPrices();
+    const { models: _a, ...anthropic } = file.anthropic;
+    const { models: _o, ...openrouter } = file.openrouter;
+    return NextResponse.json({ success: true, data: { anthropic, openrouter } });
+  } catch (err) {
+    return NextResponse.json({ success: false, error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
 }
