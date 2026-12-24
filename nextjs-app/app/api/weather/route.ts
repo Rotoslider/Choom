@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { WeatherService, clearWeatherCache } from '@/lib/weather-service';
+import { homeStationWeather } from '@/lib/home-station';
 import type { WeatherSettings } from '@/lib/types';
 
 // Default weather settings
@@ -19,10 +20,13 @@ const defaultWeatherSettings: WeatherSettings = {
 // data/logs/choom-dev.log, so the settings Test button POSTs (action 'test').
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
-  return weatherReply((name) => searchParams.get(name), null);
+  // No place asked for = home: the house's own station when it is reporting
+  // (the bridge's morning briefing and weather checks call this way).
+  const atHome = !['location', 'latitude', 'longitude'].some((k) => searchParams.get(k));
+  return weatherReply((name) => searchParams.get(name), null, atHome);
 }
 
-async function weatherReply(param: (name: string) => string | null, apiKey: string | null) {
+async function weatherReply(param: (name: string) => string | null, apiKey: string | null, atHome = false) {
   try {
     // Build settings from the request or use defaults
     const latParam = param('latitude');
@@ -49,8 +53,17 @@ async function weatherReply(param: (name: string) => string | null, apiKey: stri
 
     const weatherService = new WeatherService(settings);
     // Don't pass location string — let getWeather() use coordinates when configured
-    const weather = await weatherService.getWeather();
-    const formatted = weatherService.formatWeatherForPrompt(weather);
+    let weather = await weatherService.getWeather();
+    let formatted = weatherService.formatWeatherForPrompt(weather);
+    let source = 'OpenWeather model';
+    if (atHome) {
+      const station = await homeStationWeather({ weatherSettings: settings });
+      if (station) {
+        weather = { ...weather, ...station.data };
+        formatted = station.text;
+        source = station.source;
+      }
+    }
 
     // Optional forecast (?forecast=true&days=N) — used by the morning briefing so
     // the spoken update has today's high/low, not just current conditions. A
@@ -71,6 +84,7 @@ async function weatherReply(param: (name: string) => string | null, apiKey: stri
       success: true,
       weather,
       formatted,
+      source,
       ...(forecast ? { forecast, forecastFormatted } : {}),
     });
   } catch (error) {

@@ -27,6 +27,12 @@ export interface NamedPlace {
   note?: string;
   /** In the user's local watch list — included in get_weather(stations="local"). */
   watch?: boolean;
+  /**
+   * The same station's sensors in Home Assistant, by entity prefix, e.g. "sensor.stonedesert_"
+   * (Ambient Weather integration names: <prefix>temperature, <prefix>wind_gust, ...). On the
+   * home place it makes the weather in front of every turn the live station (lib/home-station.ts).
+   */
+  haSensorPrefix?: string;
 }
 
 export const DEFAULT_PLACES: NamedPlace[] = [
@@ -53,6 +59,7 @@ export const DEFAULT_PLACES: NamedPlace[] = [
     lon: -109.028,
     elevationFt: 4035,
     pwsStationId: 'KNMRODEO33',
+    haSensorPrefix: 'sensor.stonedesert_',
     note: "The user's own Ambient WS-5000 station (KNMRODEO33) at the house, 4,035 ft on the valley floor. The same readings are in Home Assistant as sensor.stonedesert_* (once exposed to Assist).",
   },
 ];
@@ -85,6 +92,7 @@ export function savePlaces(places: unknown[]): NamedPlace[] {
     ...(p.pwsStationId?.trim() && { pwsStationId: p.pwsStationId.trim().toUpperCase() }),
     ...(p.note?.trim() && { note: p.note.trim() }),
     ...(p.watch && { watch: true }),
+    ...(normalizeSensorPrefix(p.haSensorPrefix) && { haSensorPrefix: normalizeSensorPrefix(p.haSensorPrefix) }),
   })).filter(p => p.name);
   fs.mkdirSync(path.dirname(PLACES_FILE), { recursive: true });
   const tmp = `${PLACES_FILE}.tmp`;
@@ -92,6 +100,16 @@ export function savePlaces(places: unknown[]): NamedPlace[] {
   fs.renameSync(tmp, PLACES_FILE);
   cache = null;
   return clean;
+}
+
+/** "stonedesert", "sensor.stonedesert" or "sensor.stonedesert_" → "sensor.stonedesert_"; anything else → undefined. */
+export function normalizeSensorPrefix(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  let p = raw.trim().toLowerCase();
+  if (!p) return undefined;
+  if (!p.startsWith('sensor.')) p = `sensor.${p}`;
+  if (!p.endsWith('_')) p += '_';
+  return /^sensor\.[a-z0-9_]+_$/.test(p) ? p : undefined;
 }
 
 function isPlace(p: unknown): p is NamedPlace {

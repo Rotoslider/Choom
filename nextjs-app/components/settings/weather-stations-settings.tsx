@@ -16,6 +16,7 @@ interface Place {
   pwsStationId?: string;
   note?: string;
   watch?: boolean;
+  haSensorPrefix?: string;
   /** UI only: the aliases box's raw text, so a typed comma isn't eaten mid-edit. */
   aliasText?: string;
 }
@@ -236,6 +237,16 @@ export function WeatherStationsSettings() {
                 placeholder="e.g. camp, rustler park — leave empty for roundup-only stations"
               />
             </div>
+            {(p.haSensorPrefix || p.aliases.some(a => a.toLowerCase() === 'home')) && (
+              <div className="space-y-1">
+                <label className="text-xs text-muted-foreground">Home Assistant sensors (live readings for every turn)</label>
+                <Input
+                  value={p.haSensorPrefix || ''}
+                  onChange={e => update(i, { haSensorPrefix: e.target.value })}
+                  placeholder="e.g. sensor.stonedesert_"
+                />
+              </div>
+            )}
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">Note for the Chooms</label>
               <Input

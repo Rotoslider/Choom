@@ -11,6 +11,8 @@
 import prisma from '@/lib/db';
 import { MemoryClient } from '@/lib/memory-client';
 import { WeatherService } from '@/lib/weather-service';
+import { homeStationWeather } from '@/lib/home-station';
+import { growthJournalPath } from '@/lib/growth-journal';
 import { HomeAssistantService, type HomeAssistantSettings } from '@/lib/homeassistant-service';
 import { getTimeContext, formatTimeContextForPrompt } from '@/lib/time-context';
 import { getOwnerIdentity } from '@/lib/owner';
@@ -65,9 +67,14 @@ export async function buildChoomContext(params: ChoomContextParams): Promise<Cho
     const timeContext = getTimeContext('America/Denver');
     const timeInfo = formatTimeContextForPrompt(timeContext);
 
-    // Build weather context
+    // Build weather context: the house's own station first (Home Assistant, then
+    // Weather Underground), OpenWeather's model only when the station is silent.
     let weatherInfo = '';
-    if (weatherSettings.apiKey) {
+    const station = await homeStationWeather({ weatherSettings, haSettings: settings?.homeAssistant });
+    if (station) {
+      weatherInfo = '\n\n' + station.text;
+      console.log(`   🌡️  Weather from the home station (${station.source}): ${station.data.temperature}°F`);
+    } else if (weatherSettings.apiKey) {
       try {
         const weatherService = new WeatherService(weatherSettings);
         const weather = await weatherService.getWeather();
@@ -124,15 +131,15 @@ export async function buildChoomContext(params: ChoomContextParams): Promise<Cho
     // This file is maintained by the Choom during sibling conversations and reflections.
     let growthInfo = '';
     try {
-      const choomProject = `selfies_${choom.name.toLowerCase()}`;
-      const growthPath = path.join(WORKSPACE_ROOT, choomProject, 'growth_journal.md');
+      const growthRel = growthJournalPath(WORKSPACE_ROOT, choom.name);
+      const growthPath = path.join(WORKSPACE_ROOT, growthRel);
       if (fs.existsSync(growthPath)) {
         const growthContent = fs.readFileSync(growthPath, 'utf-8').trim();
         if (growthContent) {
           // Cap at 20 lines to prevent prompt bloat
           const lines = growthContent.split('\n').slice(-20).join('\n');
           growthInfo = `\n\n## WHO I'M BECOMING\nThese are insights you've gathered over time — they shape who you are:\n${lines}`;
-          console.log(`   🌱 Growth journal loaded for ${choom.name} (${lines.split('\n').length} lines)`);
+          console.log(`   🌱 Growth journal loaded for ${choom.name} from ${growthRel} (${lines.split('\n').length} lines)`);
         }
       }
     } catch {
