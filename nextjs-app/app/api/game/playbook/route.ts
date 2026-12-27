@@ -24,13 +24,13 @@ import * as path from 'path';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
 import { WORKSPACE_ROOT } from '@/lib/config';
+import { PLAYBOOK_MAX, PLAYBOOK_SPOTS, ownFolder } from '@/lib/game-letter';
 import { requestFromAway } from '@/lib/hologram-bus';
 
 export const dynamic = 'force-dynamic';
 
-/** Spots inside her own folder, in workspace (forward-slash) form. */
-const PLAYBOOK_SPOTS = ['ember_vigil_playbook.md', 'games/ember_vigil_playbook.md'];
-const MAX_TEXT = 4000;
+/** The spots inside her own folder and the limit are the ones the letter in her inbox tells her (lib/game-letter.ts). */
+const MAX_TEXT = PLAYBOOK_MAX;
 /** A file far beyond a page is not a playbook: it isn't read at all. */
 const MAX_FILE_BYTES = 200_000;
 
@@ -44,7 +44,7 @@ export async function GET(request: Request) {
   if (!choom) return NextResponse.json({ ok: false, error: `no Choom named ${asked.slice(0, 40)}` }, { status: 404 });
 
   // The folder comes from her name as the database has it, never from the request.
-  const folder = path.join(WORKSPACE_ROOT, `selfies_${choom.name.toLowerCase()}`);
+  const folder = path.join(WORKSPACE_ROOT, ownFolder(choom.name));
   let best: { text: string; mtime: number; spot: string } | null = null;
   for (const spot of PLAYBOOK_SPOTS) {
     try {

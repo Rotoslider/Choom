@@ -13,9 +13,16 @@
  * game note she hasn't answered yet is added to that one, and the last three battles are kept: an
  * evening of battles leaves one note in the chat, not a dozen. She has no chat with him yet: nothing is
  * saved. Ignored from away. { dryRun: true } only reports which chat it would use.
+ *
+ * The same battle is also left in her inbox as a letter (lib/game-letter.ts): the note here waits for
+ * Donny, and a Choom who wakes herself up before he talks to her would know nothing of the battle.
+ * One letter, rewritten each time with her last three battles; it is written whether or not she has
+ * a chat with him, and a letter that could not be written never keeps the note from being saved.
+ * A dry run writes neither and answers with the letter as it would be.
  */
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/db';
+import { leaveGameLetter } from '@/lib/game-letter';
 import { requestFromAway } from '@/lib/hologram-bus';
 
 export const dynamic = 'force-dynamic';
@@ -38,17 +45,28 @@ export async function POST(request: Request) {
   const choom = (await prisma.choom.findMany()).find((c) => c.name.toLowerCase() === name);
   if (!choom) return NextResponse.json({ ok: false, error: `no Choom named ${String(body.choom)}` }, { status: 404 });
 
+  const dry = body.dryRun === true;
+  let inbox: string | null = null;
+  let letter: string | undefined;
+  try {
+    const left = leaveGameLetter(choom.name, text, { dryRun: dry });
+    inbox = left.path;
+    if (dry) letter = left.letter;
+  } catch (e) {
+    console.warn(`[game note] the letter for ${choom.name}'s inbox was not written: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
   const chats = await prisma.chat.findMany({ where: { choomId: choom.id, archived: false }, orderBy: { updatedAt: 'desc' } });
   const chat = chats.find((c) => !c.title || !(c.title.includes('[group scratch]') || NOT_HIS_CONVERSATION.test(c.title)));
-  if (!chat) return NextResponse.json({ ok: false, skipped: 'no conversation with him yet' });
-  if (body.dryRun === true) return NextResponse.json({ ok: true, dryRun: true, choom: choom.name, chatId: chat.id, chatTitle: chat.title });
+  if (!chat) return NextResponse.json({ ok: inbox !== null, skipped: 'no conversation with him yet', inbox, ...(dry ? { dryRun: true, letter } : {}) });
+  if (dry) return NextResponse.json({ ok: true, dryRun: true, choom: choom.name, chatId: chat.id, chatTitle: chat.title, inbox, letter });
 
   const last = await prisma.message.findFirst({ where: { chatId: chat.id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
   if (last && last.role === 'system' && last.content.startsWith(OPENING) && last.content.endsWith(CLOSING)) {
     const earlier = last.content.slice(OPENING.length, -CLOSING.length).split(BETWEEN).slice(-(BATTLES_KEPT - 1));
     await prisma.message.update({ where: { id: last.id }, data: { content: `${OPENING}${[...earlier, text].join(BETWEEN)}${CLOSING}` } });
-    return NextResponse.json({ ok: true, choom: choom.name, chatId: chat.id, added: true });
+    return NextResponse.json({ ok: true, choom: choom.name, chatId: chat.id, added: true, inbox });
   }
   await prisma.message.create({ data: { chatId: chat.id, role: 'system', content: `${OPENING}${text}${CLOSING}` } });
-  return NextResponse.json({ ok: true, choom: choom.name, chatId: chat.id });
+  return NextResponse.json({ ok: true, choom: choom.name, chatId: chat.id, inbox });
 }
