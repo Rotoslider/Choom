@@ -453,7 +453,8 @@ class Project:
         seq, built = set(self.sequence), set(built)
         looks = {lid: {"kept": 0, "placed": 0, "unbuilt": 0, "talk": False} for lid in self.looks}
         for name, c in self.clips.items():
-            if c["status"] != "kept" or c["from"] not in looks:
+            # A long move's pieces are never on the glass themselves: the move joined from them is (longmove.py).
+            if c["status"] != "kept" or c["from"] not in looks or c.get("longPiece"):
                 continue
             look = looks[c["from"]]
             look["kept"] += 1

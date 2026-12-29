@@ -1165,6 +1165,34 @@ function stopSong(p, why) {
     }
   }, 50);
 }
+// Her long moves (Dec 2026): a move of up to a few minutes joined from its pieces in Glass Studio
+// (studio/longmove.py), <choom>_[<outfit>-]long_<name>, from her full body back to it. Like a song it
+// plays only when she asks (glass_move) and waits for real quiet (songQuiet); it runs at its own speed,
+// she's silent through it (a full-body clip has no mouth track), and nothing hurries it. Anything said
+// stops it: she starts to speak, a turn opens (he wrote to her), or he talks at the tower; the picture
+// fades out and the glass cuts back to her (the ended handler, as after any full-body move).
+const isLong = (c) => Boolean(c) && clipMoods(c).includes('long');
+const longWanted = (p) => (p.moveWanted && performance.now() <= p.moveWanted.until
+  ? p.alive.clips.findIndex((c) => !c.bad && p.moveWanted.sources.has(c.source) && isLong(c)) : -1);
+function longPlaying(p) {
+  const a = p?.players?.[p.active];
+  return Boolean(p?.alive && a && a.clip >= 0 && isLong(p.alive.clips[a.clip]) && !a.video.paused && !a.video.ended);
+}
+const LONG_STOP_S = 0.6;
+function stopLong(p, why) {
+  if (!longPlaying(p) || p.longStopping) return;
+  const idx = p.active, pl = p.players[idx], v = pl.video, k = pl.clip;
+  p.longStopping = true;
+  post('glass', { choom: p.id, long: p.alive.clips[k].source, stopped: why });
+  if (portraits[current] === p) cutFade = { t: 0, shown: false, out: LONG_STOP_S };
+  setTimeout(() => {
+    p.longStopping = false;
+    if (pl.clip === k && p.active === idx && !v.paused) {
+      v.pause();
+      v.dispatchEvent(new Event('ended'));
+    }
+  }, LONG_STOP_S * 1000);
+}
 // Her seats at the campfire circle (the group stage after dark; see circleArrange): "circle" faces
 // you across the fire (a middle seat), "circleside" is turned in toward the middle from the right (an
 // end seat; at the left end it's mirrored). Not places: she sits there only while the circle is on.
@@ -1801,7 +1829,8 @@ function nextClip(p, after) {
   }
   // A song still waiting for quiet is left alone here: on Dec 10 she asked for Stay Like That mid-reply,
   // this took it as a move, found no clip in her clothes and dropped it ("not in the clothes she has on").
-  if (p.moveWanted && free && songWanted(p) < 0) {
+  // A long move waits for real quiet, like a song (she asks for it mid-reply and goes on talking).
+  if (p.moveWanted && free && songWanted(p) < 0 && (longWanted(p) < 0 || songQuiet())) {
     const sameClothes = (pz) => outfitOf(pz) === outfitOf(pose);
     const asked = clips.map((c, k) => k).filter((k) => p.moveWanted.sources.has(clips[k].source) && sameClothes(poseFrom(clips[k])));
     const here = asked.filter((k) => poseFrom(clips[k]) === pose);
@@ -1918,7 +1947,8 @@ function nextClip(p, after) {
   const home = p.alive.home || (clips.some((c) => poseFrom(c) === 'relaxed' && clipMoods(c).includes('talk')) ? 'relaxed' : 'main');
   const handMove = (k) => poseTo(clips[k]) !== pose && WAKING_POSES.has(poseTo(clips[k])) && !clipMoods(clips[k]).includes('change');
   if (want === 'talk' && !justMoved) pool.push(...all.filter((k) => handMove(k) && !pool.includes(k)));
-  const stays = all.filter((k) => !goes(clips[k]) && !walksSpot(clips[k]));  // never off to a place, another spot or the empty glass by chance
+  // never off to a place, another spot or the empty glass by chance, nor into a song or a long move
+  const stays = all.filter((k) => !goes(clips[k]) && !walksSpot(clips[k]) && !isLong(clips[k]) && !isSong(clips[k]));
   if (!pool.length) pool = fits.length ? fits : stays.filter((k) => k !== after);   // the only fitting clip may repeat
   if (!pool.length) pool = stays.length ? stays : [0];
   // The pose's main loop comes up twice as often as each other idle clip.
@@ -1980,6 +2010,11 @@ function nextClip(p, after) {
 function hurryAlive(p) {
   const pl = p.players[p.active];
   if (pl.clip < 0) return;
+  if (isLong(p.alive.clips[pl.clip])) {  // never hurried: anything said stops it instead (stopLong)
+    if (speech.busy || speech.queue.length || lastTurn?.open || heard()) stopLong(p, heard() ? 'he spoke' : 'a reply');
+    pl.video.playbackRate = pl.baseRate || 1;
+    return;
+  }
   const fits = suits(p, pl.clip);
   // An expression waiting to play: move along a little faster to reach it.
   const waiting = !p.moments?.has(pl.clip) && ((p.emotion && wantedMood(p) !== 'talk' && p.alive.clips.some((c) => clipMoods(c).includes(p.emotion))) ||
@@ -3383,7 +3418,7 @@ function play(buffer) {
 async function runSpeech() {
   if (speech.busy) return;
   speech.busy = true;
-  for (const q of portraits) stopSong(q, 'she spoke');
+  for (const q of portraits) { stopSong(q, 'she spoke'); stopLong(q, 'she spoke'); }
   const epoch = speech.epoch;
   try {
     while (speech.queue.length && epoch === speech.epoch) {
@@ -3406,7 +3441,7 @@ async function runSpeech() {
         next.pending.catch(() => {});
       }
       if (item.index !== current) switchTo(item.index);
-      for (const q of portraits) stopSong(q, 'she spoke');  // every piece of a reply, not only the first
+      for (const q of portraits) { stopSong(q, 'she spoke'); stopLong(q, 'she spoke'); }  // every piece of a reply, not only the first
       mood = 'speaking';
       const c = item.clock;
       if (c) {

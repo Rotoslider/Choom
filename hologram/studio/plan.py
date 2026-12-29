@@ -157,7 +157,7 @@ def own_moves(proj):
     lib, rank, found = _library_parts(), {"kept": 0, "rendered": 1, "queued": 2, "planned": 3}, {}
     for name, c in proj.clips.items():
         look = c.get("from")
-        if c.get("status") not in rank or look != c.get("to") or not c.get("action") or not look:
+        if c.get("status") not in rank or look != c.get("to") or not c.get("action") or not look or c.get("longMove"):
             continue
         base, outfit = base_of(look), outfit_of(look)
         if base not in ("main", "relaxed", "full"):
@@ -587,15 +587,18 @@ def pictures_of(proj, c):
     {"start": ..., "end": ...}, either one). Aloy's porch walks are filmed from the post's camera, so a walk
     from the chair starts on her in the chair as the post's camera sees it, not on the chair look's picture."""
     own = c.get("ownPictures") or {}
+    # "end": None is a clip with no end picture (a long move's piece that ends where it ends: render.py
+    # sends it start picture only), not one that ends on its look.
     return (own.get("start") or proj.looks.get(c["from"], {}).get("picture"),
-            own.get("end") or proj.looks.get(c["to"], {}).get("picture"))
+            own["end"] if "end" in own and own["end"] is None else own.get("end") or proj.looks.get(c["to"], {}).get("picture"))
 
 
 def repicture(proj, look_id):
     """A look has a new picture: every clip that starts or ends in it is planned again from it, with a
     new seed and its pictures and prompt from the looks (the old takes stay in each clip's history, and
     a clip comes off the glass until its new take is kept). Returns (planned again, left alone)."""
-    names = [n for n, c in proj.clips.items() if look_id in (c["from"], c["to"]) and c["status"] != "dropped"]
+    # A long move's pieces and the move joined from them have their own pictures and wording (longmove.py).
+    names = [n for n, c in proj.clips.items() if look_id in (c["from"], c["to"]) and c["status"] != "dropped" and not c.get("longMove")]
     redo = [n for n in names if proj.clips[n]["status"] != "queued" and proj.clips[n].get("action")]
     for n, seed in zip(redo, next_seeds(len(redo))):
         c = proj.clips[n]

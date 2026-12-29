@@ -21,6 +21,7 @@ from pathlib import Path
 import build
 import housekeeping
 import jobs
+import longmove
 import models
 import pictures
 import plan
@@ -87,7 +88,7 @@ def details(proj):
     # What her moves are called on the glass (the Chooms' closet), beside the word each clip is named by.
     alive, worn = closet_mod.load(PORTRAITS, proj.id)
     words = sorted(closet_mod.moves(proj.id, alive, worn)) if alive.get("clips") else []
-    return {**proj.data, "stats": looks, "moveWords": words, "moveNames": move_names(), "moveGrid": move_grid(proj),
+    return {**proj.data, "longMoves": longmove.summary(proj), "stats": looks, "moveWords": words, "moveNames": move_names(), "moveGrid": move_grid(proj),
             "moveDefaults": {w: closet_mod.MOVE_NAMES[w] for w in words if w in closet_mod.MOVE_NAMES}, "problems": build.problems(proj), "glass": glass, "inManifest": build.in_manifest(proj.id),
             "closet": closet, "wishes": wishes(proj.id), "wishesDone": wishes_done(proj.id), "songs": songs_now(proj.id), "readiness": proj.readiness([n for n in built if n not in retaken]),
             # Earlier takes of re-rolled clips still on disk: {clip: [[history index, file]]}.
@@ -497,6 +498,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(plan.many(targets, picks, preview=bool(data.get("preview", True))))
             if parts == ["api", "build"]:
                 return self.start_build(data)
+            if parts == ["api", "longdraft"]:  # a long move drafted from a description (longmove.draft), not saved
+                try:
+                    return self.send_json({"draft": longmove.draft(data.get("description", ""), data.get("mode", "free"))})
+                except ValueError as e:
+                    return self.fail(str(e))
+            if parts == ["api", "longcopy"]:  # a long move copied to a sister: its plan, not its pictures
+                src, key, to = data.get("from"), data.get("key"), data.get("to")
+                move = Project.load(src).data.get("longMoves", {}).get(key)
+                if not move or to == src:
+                    return self.fail(f"{src} has no long move {key} to copy" if not move else "copy it to a sister")
+                with editing(to) as proj:
+                    if key in longmove.moves(proj):
+                        return self.fail(f"{to} has a long move {key} already")
+                    if not proj.looks.get("full", {}).get("picture"):
+                        return self.fail(f"{to} has no full-body look to start it from")
+                    longmove.moves(proj)[key] = {**longmove.copy_plan(move), "copiedFrom": src}
+                    return self.send_json({"choom": details(proj)})
             if parts == ["api", "song"]:
                 return self.start_song(data)
             if parts == ["api", "stage"]:
@@ -597,6 +615,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.fail("bad status")
                 for n in names:
                     proj.set_status(n, data["status"], data.get("note"))
+                # A long move's piece kept that ends free: its last frame is the next piece's start.
+                said = longmove.after_status(proj, names)
+                if said:
+                    return self.send_json({"said": said, "choom": details(proj)})
             elif action == "place":
                 for n in names:
                     proj.place(n, bool(data.get("on", True)))
@@ -669,6 +691,37 @@ class Handler(BaseHTTPRequestHandler):
                 for f in sent - used:  # not planned (the name's taken)
                     (PICTURES / f).unlink(missing_ok=True)
                 return self.send_json({"results": results, "choom": details(proj)})
+            elif action == "long":  # a long move (longmove.py): made, planned, its pieces, joined
+                op, key = data.get("op"), data.get("key")
+                outfit = data.get("outfit") or None
+                try:
+                    if op == "create":
+                        longmove.create(proj, key, data.get("name") or key, data.get("about", ""), data.get("look", "full"))
+                    elif key not in longmove.moves(proj):
+                        return self.fail(f"{cid} has no long move {key}")
+                    if op == "plan":  # its poses and pieces
+                        longmove.set_plan(proj, key, data["pieces"], data.get("poses"))
+                    elif op == "pose":  # a pose's picture, from clean/ or sent from his computer
+                        if data.get("upload"):
+                            saved = save_pictures(cid, [(f"longpose_{key}_{data['pose']}", data["upload"])])
+                            data["file"] = next(iter(saved.values()))
+                        longmove.set_pose_picture(proj, key, data["pose"], data["file"], outfit)
+                    elif op == "piece":  # plan piece n (1-based) as a clip, ready to render
+                        name = longmove.plan_piece(proj, key, int(data["n"]), outfit)
+                        return self.send_json({"results": [(name, "ok")], "choom": details(proj)})
+                    elif op == "join":
+                        name = longmove.join(proj, key, outfit)
+                        jobs.add("review", {"choom": cid, "clips": [name]})  # its sheet and checks, like a render's
+                        return self.send_json({"results": [(name, "joined")], "choom": details(proj)})
+                    elif op == "remove":
+                        if any(c.get("longMove") == key and c["status"] in ("queued",) for c in proj.clips.values()):
+                            return self.fail("a piece of it is rendering")
+                        del longmove.moves(proj)[key]
+                    elif op != "create":
+                        return self.fail(f"unknown long move op {op}")
+                except ValueError as e:
+                    return self.fail(str(e))
+                return self.send_json({"choom": details(proj)})
             elif action == "change":  # a change of clothes on screen, from one look to another
                 name, message = plan.add_change(proj, data["from"], data["to"], data.get("key"), data["text"], data.get("seconds", 5))
                 if not name:

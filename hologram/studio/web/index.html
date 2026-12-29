@@ -150,6 +150,18 @@
               <button id="changeAdd" type="button" data-tip="Plan it from the first look's picture to the second's">Add to the plan</button>
             </div>
           </details>
+          <details class="custom" id="longMoves">
+            <summary data-tip="A move of up to a few minutes, made of pieces of up to 15 seconds: she sits down, stays a while, gets up">Long moves <span class="muted" id="longCount"></span></summary>
+            <p class="hint">A long move starts and ends on her full body and is made of 2 to 10 pieces, each a clip of its own: render a piece, watch it, keep it or re-roll it, then the next. A piece goes from a picture to a picture. <b>Her look</b> is her full-body picture (the first piece starts there, the last ends there). A <b>pose</b> is a picture of her in the middle of the move (sitting on the floor, the same size and framing as her look), so a piece can go into it, stay in it for a moment, or come out of it; joins between pictures are seamless. A piece can also <b>end free</b> (wherever it ends), and the next starts on <b>its last frame</b>: easier, with some zoom and a small jump at the join, which a dissolve or a fade hides. Once every piece is kept, <b>Join</b> makes the move one clip; put it on the glass and build her. She asks for it by name; it waits for quiet, she's silent through it, and anything said stops it.</p>
+            <div id="longList"></div>
+            <div class="custom-form">
+              <label data-tip="A short word, letters and digits: it becomes part of the clips' names">Short name <input id="longKey" placeholder="sit" pattern="[a-z0-9]+"></label>
+              <label data-tip="Her full body, in her usual clothes or an outfit: where it starts and ends">Starts in <select id="longLook"></select></label>
+              <label class="wide" data-tip="How she asks for it, and what her closet calls it (after &quot;On the glass you ...&quot;)">What she asks for <input id="longName" placeholder="sit on the floor a while"></label>
+              <label class="wide">What it is, in a line <input id="longAbout" placeholder="Sits down cross-legged on the floor, stays a little while, then gets back up."></label>
+              <button id="longCreate" type="button">New long move</button>
+            </div>
+          </details>
         </div>
         <aside class="plan-queue">
           <h3>Planned</h3>

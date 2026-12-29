@@ -40,7 +40,8 @@ def make_queue(name, picks):
             if clip["status"] != "planned":
                 raise ValueError(f"{clip_name} is {clip['status']}, not planned")
             refs = clip.get("refs") or []
-            for pic in (clip["start"], clip["end"], *refs):
+            # No end picture (a long move's piece that ends where it ends): start picture only ("S").
+            for pic in (clip["start"], *([clip["end"]] if clip.get("end") else []), *refs):
                 if not (PICTURES / pic).is_file():
                     raise ValueError(f"{clip_name}: its picture {pic} is missing from {PICTURES}")
             mid = models.of(clip)
@@ -50,13 +51,14 @@ def make_queue(name, picks):
             # falls back to it for a model type it doesn't know, and a finetune missing must fail, not
             # render on (and download) the bare architecture.
             params = dict(template, model_type=wan, base_model_type=wan, prompt=clip["prompt"], seed=clip["seed"],
-                          video_length=clip["frames"], image_start=clip["start"], image_end=clip["end"])
+                          video_length=clip["frames"], image_start=clip["start"], image_end=clip.get("end") or None,
+                          image_prompt_type="SE" if clip.get("end") else "S")
             if refs:  # its own pictures (a mug she sips from): picture 3 on in the reference model's prompt
                 params.update(video_prompt_type="I", image_refs=list(refs), image_refs_relative_size=100,
                               remove_background_images_ref=0)
             tasks.append({"id": 0, "params": params, "_order": (models.ids().index(mid), bool(refs))})
             plan[str(clip["seed"])] = clip_name
-            pictures.update((clip["start"], clip["end"], *refs))
+            pictures.update(p for p in (clip["start"], clip.get("end"), *refs) if p)
     # By model, and on each model the clips with pictures last, so Wan2GP loads each model type once
     # (loading one takes about a minute).
     tasks.sort(key=lambda t: t.pop("_order"))
@@ -114,7 +116,7 @@ def requeue(name, new_name):
         return 0
     for i, t in enumerate(keep):
         t["id"] = i + 1
-    used = {pic for t in keep for pic in (t["params"]["image_start"], t["params"]["image_end"], *(t["params"].get("image_refs") or []))}
+    used = {pic for t in keep for pic in (t["params"]["image_start"], t["params"].get("image_end"), *(t["params"].get("image_refs") or [])) if pic}
     write_zip(new_name, keep, {str(t["params"]["seed"]): plan[str(t["params"]["seed"])] for t in keep},
               {n: b for n, b in pics.items() if n in used})
     for cid in Project.ids():

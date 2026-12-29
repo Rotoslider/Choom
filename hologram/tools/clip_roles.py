@@ -231,6 +231,13 @@ def clip_role(cid, src, home=None):
         # empty glass and back to it. It fades in from black with its own sound and out again; the glass
         # plays it only when she asks (glass_move), never as a quiet moment or a way back on (living.js).
         return ["song"], "gone", "gone"
+    if kind in ("long", "longpiece"):
+        # A long move (Dec 2026): <choom>_[<outfit>-]long_<name>, a move of up to a few minutes joined from its
+        # pieces, <choom>_[<outfit>-]longpiece_<name>_<n> (studio/longmove.py). It starts and ends in her full
+        # body, and the glass plays it only when she asks (glass_move), silent, like a song; the pieces are
+        # never on the glass.
+        frame = f"full@{outfit}" if outfit else "full"
+        return (["long"] if kind == "long" else ["longpiece"]), frame, frame
     moods, start, end = ROLES.get(action) or KINDS.get(kind) or ROLES["base"]
     if action in ("fallasleep", "fallasleep2", "wake", "wake2") and home != "main":
         start, end = [home if pose == "main" else pose for pose in (start, end)]

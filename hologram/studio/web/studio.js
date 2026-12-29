@@ -969,6 +969,7 @@ async function renderPlan() {
   lookOptions($('#planLook'), state.planLook, false);
   renderChangeForm();
   renderChanges();
+  renderLongMoves();
   const look = c.looks[state.planLook];
   $('#planLookInfo').textContent = look.picture ? `starts and ends on ${look.picture}` : 'this look has no picture yet';
   renderWishes();
@@ -2521,3 +2522,144 @@ window.addEventListener('hashchange', () => {
 
 loadChooms().catch((e) => { $('#intro').textContent = `Couldn’t reach the Studio: ${e.message}`; });
 pollJobs();
+
+// ---- Long moves (Dec 2026, studio/longmove.py) ------------------------------------------------------------
+// A move of up to a few minutes made of pieces, each a clip from a picture to a picture: her look, a pose of the
+// move (a picture of her sitting, made for it), or the last frame of a piece that ended free. Donny's idea
+// (Dec 29): "you pick 2 to 10 chained moves. each move gets a prompt and a view of what rendered then you can
+// pick it re roll it or discard it"; a dissolve or a fade between pieces "on the ones I cant get to blend seamless".
+const LONG_STATUS = { unplanned: 'not planned', planned: 'planned', queued: 'rendering', rendered: 'to review', kept: 'kept', dropped: 'dropped' };
+state.longOutfit ||= {};
+function renderLongMoves() {
+  const c = state.choom, moves = c.longMoves || {};
+  $('#longCount').textContent = Object.keys(moves).length ? `(${Object.keys(moves).length})` : '';
+  const fulls = Object.keys(c.looks).filter((l) => l.split('@')[0] === 'full' && c.looks[l].picture);
+  $('#longLook').replaceChildren(...fulls.map((l) => el('option', { value: l }, l)));
+  $('#longList').replaceChildren(...Object.entries(moves).map(([key, m]) => longCard(key, m, fulls)));
+}
+function longCard(key, m, fulls) {
+  const cid = state.cid;
+  const outfits = [...new Set(['', ...Object.keys(m.outfits || {}), ...fulls.filter((l) => l.includes('@')).map((l) => l.split('@')[1])])];
+  const outfit = state.longOutfit[`${cid}/${key}`] ?? '';
+  const pieces = (m.outfits || {})[outfit] || m.plan.map((p, i) => ({ ...p, n: i + 1, status: 'unplanned' }));
+  const poses = Object.keys(m.poses || {});
+  const send = (body, said) => attempt(async () => {
+    const r = await api(`/api/choom/${cid}/long`, { key, outfit: outfit || undefined, ...body });
+    state.choom = r.choom;
+    if (said) toast(said);
+    render();
+  });
+  // Its poses: a word, what it is, and a picture (sent from his computer) for these clothes.
+  const poseRows = poses.map((pose) => {
+    const pic = m.poses[pose].pictures?.[outfit || ''];
+    const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', onchange: attempt(async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const upload = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(f); });
+      await send({ op: 'pose', pose, upload }, `picture for ${pose} saved`)();
+    }) });
+    return el('div', { className: 'row' }, el('b', {}, pose), ` ${m.poses[pose].about || ''} `,
+      pic ? el('img', { src: pictureUrl(pic), className: 'thumb', title: pic, style: 'height:90px' }) : el('span', { className: 'muted' }, 'no picture yet: '),
+      el('label', { tip: 'Her in this pose, the same size and framing as her full-body look, on black' }, pic ? ' new picture ' : ' send one ', file));
+  });
+  // Its pieces: from, to, seconds, join, how she starts (after a free end or in a pose), what she does.
+  const ends = ['look', ...poses];
+  const rows = m.plan.map((p, i) => {
+    const sel = (opts, v, name) => el('select', { name }, ...opts.map(([val, label]) => el('option', { value: val, selected: String(v ?? '') === val }, label)));
+    const from = sel([['look', 'her look'], ...(i ? [['last', 'last frame before']] : []), ...poses.map((x) => [x, x])], p.from, 'from');
+    const to = sel([['', 'free (wherever it ends)'], ...ends.map((x) => [x, x === 'look' ? 'her look' : x])], p.to, 'to');
+    const secs = sel([5, 7, 10, 12, 15].map((s) => [String(s), `${s} s`]), p.seconds, 'seconds');
+    const join = sel([['cut', 'cut'], ['dissolve', 'dissolve'], ['fade', 'fade through black']], p.join, 'join');
+    const starts = el('input', { name: 'startsAs', value: p.startsAs || '', placeholder: 'how she is at the start (after a free end): sitting cross-legged on the floor ...' });
+    const text = el('textarea', { name: 'text', rows: 2, value: p.text });
+    const st = pieces[i] || {};
+    const name = st.name;
+    const actions = [];
+    if (['unplanned', 'planned', 'dropped'].includes(st.status)) actions.push(el('button', { type: 'button', onclick: send({ op: 'piece', n: i + 1 }, `piece ${i + 1} planned`) }, st.status === 'planned' ? 'Plan again' : 'Plan'));
+    if (st.status === 'planned') actions.push(el('button', { type: 'button', onclick: attempt(async () => {
+      await api('/api/render', { picks: [[cid, name]] }); toast(`piece ${i + 1} rendering`); await openChoom(cid, true);
+    }) }, 'Render'));
+    if (st.status === 'rendered' || st.status === 'kept') {
+      actions.push(el('video', { src: clipUrl(name), controls: true, muted: true, style: 'height:160px' }));
+      if (st.status === 'rendered') actions.push(el('button', { type: 'button', onclick: attempt(async () => {
+        const r = await api(`/api/choom/${cid}/status`, { names: [name], status: 'kept' }); state.choom = r.choom; if (r.said) toast(r.said.join('; ')); render();
+      }) }, 'Keep'));
+      actions.push(el('button', { type: 'button', onclick: attempt(async () => {
+        state.choom = (await api(`/api/choom/${cid}/reroll`, { names: [name] })).choom; toast(`piece ${i + 1} planned again with a new seed`); render();
+      }) }, 'Re-roll'));
+    }
+    return el('div', { className: 'long-piece' },
+      el('div', { className: 'row' }, el('b', {}, `Piece ${i + 1}`), ' from ', from, ' to ', to, ' ', secs, i < m.plan.length - 1 ? [' then ', join] : null,
+        el('span', { className: 'tag' }, (LONG_STATUS[st.status] || st.status || '') + (st.stale ? ', stale: re-roll' : ''))),
+      el('div', { className: 'row' }, starts), el('div', { className: 'row' }, text), el('div', { className: 'row' }, ...actions));
+  });
+  const box = el('div', { className: 'long-pieces' }, ...rows);
+  const readPieces = () => $$('.long-piece', box).map((d) => {
+    const v = (n) => d.querySelector(`[name="${n}"]`).value;
+    return { from: v('from'), to: v('to') || null, seconds: Number(v('seconds')), join: d.querySelector('[name="join"]')?.value || 'cut', startsAs: v('startsAs'), text: v('text') };
+  });
+  const posesNow = () => Object.fromEntries(poses.map((x) => [x, m.poses[x].about || '']));
+  const addPiece = () => {
+    const p = readPieces();
+    const last = p[p.length - 1];
+    if (p.length >= 10) return toast('a long move has 10 pieces at most', true);
+    if (last) last.to = last.to === 'look' ? null : last.to;
+    p.push({ from: last ? (last.to || 'last') : 'look', to: 'look', seconds: 10, join: 'cut', text: 'She ...' });
+    send({ op: 'plan', pieces: p, poses: posesNow() })();
+  };
+  const addPose = () => {
+    const pose = prompt('A short word for the pose (sit, lie, kneel):', ''); if (!pose) return;
+    const about = prompt('How she is in it, as the prompt says it:', 'sitting cross-legged on the floor facing the viewer, her hands resting on her knees, small in the lower half of the frame');
+    send({ op: 'plan', pieces: readPieces().length ? readPieces() : [{ from: 'look', to: 'look', seconds: 10, text: 'She ...' }], poses: { ...posesNow(), [pose.toLowerCase()]: about || '' } }, `pose ${pose} added`)();
+  };
+  // A first draft of the pieces from a description (the Mac's LM Studio): edit them, then Save the pieces.
+  function draftRow() {
+    const text = el('textarea', { rows: 2, value: m.about || m.name, placeholder: 'What happens, start to finish: she sits down on the floor, stays a while looking around, then gets back up' });
+    const mode = el('select', {}, el('option', { value: 'free' }, 'each piece from the last frame of the one before'),
+      el('option', { value: 'poses' }, 'through pose pictures (sitting, lying ...)'));
+    const go = el('button', { type: 'button', tip: 'A first draft of its poses and pieces, replacing the ones above: edit them before planning' }, 'Draft the pieces');
+    go.onclick = attempt(async () => {
+      if (pieces.some((p) => !['unplanned'].includes(p.status)) && !confirm('Some pieces are planned or rendered already. Replace the plan with a new draft?')) return;
+      go.disabled = true; go.textContent = 'Drafting...';
+      try {
+        const { draft } = await api('/api/longdraft', { description: text.value, mode: mode.value });
+        await send({ op: 'plan', pieces: draft.pieces, poses: { ...posesNow(), ...draft.poses } }, `${draft.pieces.length} pieces drafted: read them over, then Plan piece 1`)();
+      } finally { go.disabled = false; go.textContent = 'Draft the pieces'; }
+    });
+    return el('div', { className: 'row' }, text, mode, go);
+  }
+  const sisters = state.chooms.map((x) => x.id || x).filter((x) => x !== cid);
+  const copyTo = el('select', {}, ...sisters.map((x) => el('option', { value: x }, x)));
+  const copyRow = el('div', { className: 'row' }, 'Copy it to ', copyTo, el('button', { type: 'button', tip: 'Her plan, poses and pieces; her own pictures are made from her look', onclick: attempt(async () => {
+    await api('/api/longcopy', { from: cid, key, to: copyTo.value }); toast(`${m.name}: copied to ${copyTo.value}; plan its pieces in her Long moves`);
+  }) }, 'Copy'));
+  const kept = pieces.length && pieces.every((p) => p.status === 'kept' && !p.stale);
+  const joined = (m.joined || {})[outfit];
+  const joinedName = joined?.clip;
+  return el('div', { className: 'long-move card' },
+    el('h4', {}, `${m.name} `, el('span', { className: 'muted' }, `(${key}, from ${m.look}${outfit ? `@${outfit}` : ''})`)),
+    m.about ? el('p', { className: 'hint' }, m.about) : null,
+    el('div', { className: 'row' }, 'In ', el('select', { onchange: (e) => { state.longOutfit[`${cid}/${key}`] = e.target.value; render(); } },
+      ...outfits.map((o) => el('option', { value: o, selected: o === outfit }, o || 'her usual clothes'))),
+      el('span', { className: 'muted' }, ' (each set of clothes has its own pieces and pose pictures)')),
+    el('h5', {}, 'Poses'), ...poseRows, el('button', { type: 'button', onclick: addPose }, 'Add a pose'),
+    el('h5', {}, 'Pieces'), draftRow(), box,
+    el('div', { className: 'row' },
+      el('button', { type: 'button', onclick: () => send({ op: 'plan', pieces: readPieces(), poses: posesNow() }, 'pieces saved')() }, 'Save the pieces'),
+      el('button', { type: 'button', onclick: addPiece }, 'Add a piece'),
+      el('button', { type: 'button', disabled: !kept, tip: kept ? 'One clip from every piece, kept: then put it on the glass and build her' : 'every piece kept first', onclick: send({ op: 'join' }, 'joined') }, 'Join'),
+      joinedName ? [el('video', { src: clipUrl(joinedName), controls: true, muted: true, style: 'height:160px' }),
+        el('label', {}, el('input', { type: 'checkbox', checked: state.choom.sequence.includes(joinedName), onchange: attempt(async (e) => {
+          state.choom = (await api(`/api/choom/${cid}/place`, { names: [joinedName], on: e.target.checked })).choom;
+          toast(e.target.checked ? 'on the glass after her next build' : 'off the glass after her next build'); render();
+        }) }), ' on the glass')] : null),
+    copyRow);
+}
+$('#longCreate').addEventListener('click', attempt(async () => {
+  const key = $('#longKey').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  const name = $('#longName').value.trim();
+  if (!key || !name) return toast('A short name and what she asks for, please', true);
+  state.choom = (await api(`/api/choom/${state.cid}/long`, { op: 'create', key, name, about: $('#longAbout').value.trim(), look: $('#longLook').value })).choom;
+  $('#longKey').value = ''; $('#longName').value = ''; $('#longAbout').value = '';
+  toast(`${name}: add its pieces`);
+  render();
+}));

@@ -404,6 +404,8 @@ def move_word(cid, source):
     action = Path(source).stem.removeprefix(f"{cid}_")
     if "-" in action:
         action = action.split("-", 1)[1]
+    if action.startswith(("long_", "longpiece_")):  # a long move (studio/longmove.py): its own word, apart from her moves
+        return "long" + action.split("_")[1]
     word = action.split("_", 1)[1] if "_" in action else re.sub(r"^(full|pose|relaxed)(?=[a-z])", "", action)
     return re.sub(r"\d+$", "", word) or None
 
@@ -442,6 +444,8 @@ def moves(cid, alive, closet):
             continue  # weather, not a move: it plays on windy days only
         if c.get("moods") == ["change"]:
             continue  # a change of clothes (a full-body one starts in her whole figure): glass_wear plays it
+        if "long" in (c.get("moods") or []):
+            continue  # a long move: longs()
         if c.get("from", "").split("@")[0] in SEATS:
             continue  # her seat at the campfire circle
         if c.get("moods") == ["go"]:
@@ -454,6 +458,18 @@ def moves(cid, alive, closet):
     for world in closet.get("worlds", {}):
         if world in spots and world not in out:
             out[world] = world_loops(alive, closet, world)
+    return out
+
+
+def longs(cid, alive):
+    """{word: [clip sources]}: her long moves (Dec 2026, studio/longmove.py), clips named
+    <choom>_[<outfit>-]long_<key> under the word long<key>, one source per outfit it's made in. Each runs a
+    few minutes from her full body back to it; she's quiet through it and anything said stops it
+    (living.js). Their names come from the Studio's names for moves like her other moves."""
+    out = {}
+    for c in alive.get("clips", []):
+        if "long" in (c.get("moods") or []) and not c.get("bad"):
+            out.setdefault(move_word(cid, c.get("source", "")), []).append(c["source"])
     return out
 
 
