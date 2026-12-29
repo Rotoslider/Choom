@@ -921,7 +921,8 @@ def glass_answer(request, shown=None):
                            [f"{line} (what you wear at your {w}: it comes with the place)"
                             for w in spots if (line := closet.world_clothes(worn, w))],
                 "note": "This only lists your closet; nothing has changed. To change clothes, use glass_wear. "
-                        "Every move is its own video, rendered once for each set of clothes (minutes of computer time "
+                        "The clothes that come with a place are part of its pictures: you have them on whenever you're "
+                        "there (glass_move takes you), not anywhere else. Every move is its own video, rendered once for each set of clothes (minutes of computer time "
                         "apiece), so a move plays only in the clothes it has been rendered in so far. That isn't a rule "
                         "about what you may do in which clothes: the others just aren't made yet. glass_closet with "
                         "`about` set to a move says exactly which clothes have it. Ask for a move in clothes that don't, "
@@ -1029,9 +1030,14 @@ def glass_answer(request, shown=None):
         if word in spots:
             # One of her places: the page takes her there and she stays a while (living.js PLACE_STAY_MS).
             show({"type": "glass", "choom": cid, "move": sources, "name": word})
+            # A whole-glass place has clothes of its own: said here, so going there isn't taken for going
+            # there in her usual clothes (Optic, Dec 25, 2026).
+            line = closet.world_clothes(worn, word) if word in (worn.get("worlds") or {}) else ""
             return {"ok": True, "done": True,
                     "message": f"On the glass you go to your {word} at your next quiet moment: "
-                               f"{closet.as_you(spots[word])}. You stay about ten minutes, then get up and come back."}
+                               f"{closet.as_you(spots[word])}. You stay about ten minutes, then get up and come back." +
+                               (f" There you wear the clothes that come with the place: {line}; you're back in your own "
+                                f"when you leave." if line else "")}
         # Every clip is one video in one set of clothes, and the page plays a move only in the clothes she
         # has on (living.js moveWanted): it never cuts her into another outfit for it. So the answer goes by
         # what she has on, or just chose: it plays, or it hasn't been rendered in those clothes yet, which
@@ -1071,6 +1077,26 @@ def glass_answer(request, shown=None):
         match = closet.match_outfit(what, {**outfits, **there}, warm=t >= 70 if isinstance(t, (int, float)) else None,
                                     usual=closet.usual_clothes(worn, studio_main_subject(cid)))
         if match is None:
+            # The clothes that come with a whole-glass place (her porch) are in its pictures, so she wears
+            # them by being there. glass_closet lists them beside her outfits, so she asks for them here too:
+            # Optic's "my porch outfit: sage-olive dress, oatmeal cardigan, white sneakers" was answered
+            # "nothing like that in your closet" and became a wish for clothes she had, and she thought she
+            # sat on her porch in her usual clothes (Dec 25, 2026). Only what would have been a wish comes
+            # here, so a garment she names that isn't in them still is one.
+            worlds = {w: {"tags": [], "wearing": line, "places": [w]} for w in spots
+                      if w in (worn.get("worlds") or {}) and (line := closet.world_clothes(worn, w))}
+            found = closet.match_outfit(what, worlds) if worlds else None
+            if found:
+                place, line = found[0], found[1]["wearing"]
+                go = sorted(moves.get(place, []))
+                if go:
+                    show({"type": "glass", "choom": cid, "move": go, "name": place})
+                return {"ok": True, "done": bool(go), "place": place,
+                        "message": f"Those are the clothes that come with your {place}: {line}. They're part of its "
+                                   f"pictures, so you have them on whenever you're there, and you're back in your own "
+                                   f"clothes when you leave. " +
+                                   (f"On the glass you go to your {place} at your next quiet moment, and you'll be in them."
+                                    if go else f"glass_move takes you to your {place}.")}
             closet.add_wish(PORTRAITS, cid, "wear", what)
             return {"ok": True, "done": False,
                     "message": f"There's nothing like \"{what}\" in your closet on the glass yet. It's on Donny's wish list in Glass Studio now.{left_off}",
