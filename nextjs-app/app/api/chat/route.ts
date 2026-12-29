@@ -249,10 +249,21 @@ export async function POST(request: NextRequest) {
       ...(choom.llmEndpoint && { endpoint: choom.llmEndpoint }),
     };
 
-    // Anthropic prompt cache: an hour while Donny is talking with her (his messages come
-    // minutes apart, past the 5-minute default, so every message re-wrote her whole prompt);
-    // 5 minutes for wake-ups, rooms, notes and jobs (lib/anthropic-client.ts, 2026-12-24).
-    llmSettings.promptCacheTtl = (userInitiated && !isNote && !isHeartbeat && !isGroupTurn && !isDelegation) ? '1h' : '5m';
+    // Anthropic prompt cache: an hour in her own chats (Donny's messages come minutes apart,
+    // past the 5-minute default, so every message re-wrote her whole prompt; 2026-12-24).
+    // One lifetime for every turn there, notes and wake-ups too (2026-12-29): a request
+    // with hour marks reads nothing a 5-minute request cached, so the house's welcome note
+    // (then 5 minutes) and Donny's reply a minute later wrote her whole prompt twice.
+    // Rooms and delegations have their own prompts and stay at 5 minutes.
+    const ownChat = !isGroupTurn && !isDelegation;
+    llmSettings.promptCacheTtl = ownChat ? '1h' : '5m';
+    // ...and the keep-alive reads it again before the hour runs out (lib/cache-keepalive.ts),
+    // after Donny's messages and the house's notes to her. Not after wake-ups: one in a chat
+    // of its own would be kept warm for nobody (a wake-up in her main chat reads the cache
+    // and keeps it warm by itself). freshContext fires start from no history at all.
+    llmSettings.cacheKeepAlive = ownChat && !freshContext && !isHeartbeat
+      ? { choomId, choomName: choom.name, chatId, windowStart: historySkip }
+      : undefined;
 
     // Settings hierarchy trace
     console.log(`\n⚙️  Settings Hierarchy for "${choom.name}":`);
@@ -1238,6 +1249,10 @@ export async function POST(request: NextRequest) {
       console.log(`   🔧 Local fallback: endpoint=${localLMStudioEndpoint}, model=${fb.model}`);
       return { client: new LLMClient(fbSettings), settings: fbSettings };
     }
+
+    // The keep-alive's usage rows name the provider that answers. Every client's settings
+    // were copied from llmSettings after cacheKeepAlive was set, so they share this object.
+    if (llmSettings.cacheKeepAlive) llmSettings.cacheKeepAlive.providerId = activeProviderId;
 
     // Add current user message
     currentMessages.push({ role: 'user', content: turnContext + enrichedMessage });

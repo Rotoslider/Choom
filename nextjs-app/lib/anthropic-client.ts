@@ -15,6 +15,7 @@ import type { LLMSettings, ToolDefinition, ToolCall } from './types';
 import { openRouterAttributionHeaders } from './utils';
 import type { ChatMessage, ChatCompletionChunk, TokenUsageData } from './llm-client';
 import { TURN_CONTEXT_HEADER } from './prompt-echo';
+import { rememberWarmRequest } from './cache-keepalive';
 
 interface AnthropicTool {
   name: string;
@@ -68,8 +69,17 @@ export interface ClaudeModelTraits {
   thinkingBinding: boolean;
 }
 
-const SERVER_FALLBACK_MODELS = new Set(['claude-opus-5', 'claude-opus-5-5', 'claude-fable-5-1', 'claude-sonnet-5-5']);
-const THINKING_BINDING_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-mythos-5-1']);
+// The 5.6 and 5.2 models were added Dec 29 2026, before Genesis moved to Sonnet 5.6: on
+// them a changed history in front of replayed thinking is a 400 unless drop_block is
+// asked for, and without `fallbacks` a classifier decline is just an empty reply.
+const SERVER_FALLBACK_MODELS = new Set([
+  'claude-opus-5', 'claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5-6',
+  'claude-fable-5-1', 'claude-fable-5-2', 'claude-mythos-5-2',
+]);
+const THINKING_BINDING_MODELS = new Set([
+  'claude-opus-5-5', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5-6',
+  'claude-fable-5-1', 'claude-fable-5-2', 'claude-mythos-5-1', 'claude-mythos-5-2',
+]);
 
 /**
  * Reads the family and version out of a Claude model id ("claude-opus-5-5",
@@ -221,6 +231,11 @@ export function usageFromAnthropic(u: AnthropicUsage | undefined): TokenUsageDat
  * stays 5 minutes, and 1-hour marks must come before 5-minute ones, as they do here.
  * Every message's content is sent as blocks so a message renders the same whether or
  * not it carries the mark. Returns the index of the marked message, or -1.
+ *
+ * One lifetime for a chat (measured Dec 29 2026): a request with 1-hour marks reads
+ * nothing of what a request with 5-minute marks cached just before it (the house's
+ * welcome note at 5 minutes, then Donny's reply a minute later at 1 hour rewrote her
+ * whole prompt every morning). The route gives every turn in her own chats the hour.
  */
 export function markCacheBreakpoints(messages: AnthropicMessage[], long: CacheControl): number {
   for (let i = 0; i < messages.length; i++) {
@@ -244,6 +259,23 @@ export function markCacheBreakpoints(messages: AnthropicMessage[], long: CacheCo
     return turn - 1;
   }
   return -1;
+}
+
+/**
+ * The keep-alive request for one real request (2026-12-29): the same tools, system
+ * prompt, thinking setting and messages up to and with the marked one (the end of her
+ * saved chat), then one short line so it doesn't end on her reply. max_tokens 0: the
+ * API reads the cache (which restarts its hour) and writes no reply. No fallbacks (no
+ * reply to decline), no streaming (max_tokens 0 refuses it), and no automatic mark, so
+ * nothing new is written when the cache is there.
+ */
+export function keepAliveBody(body: Record<string, unknown>, markedIndex: number): Record<string, unknown> {
+  const messages = (body.messages as AnthropicMessage[]).slice(0, markedIndex + 1);
+  messages.push({ role: 'user', content: [{ type: 'text', text: '(keep-alive)' }] });
+  const out: Record<string, unknown> = { ...body, messages, max_tokens: 0, stream: false };
+  delete out.fallbacks;
+  delete out.cache_control;
+  return out;
 }
 
 function finishReasonFor(stopReason: string | undefined): string {
@@ -410,7 +442,7 @@ export class AnthropicClient {
     tools: ToolDefinition[] | undefined,
     toolChoice: 'auto' | 'required' | 'none' | undefined,
     stream: boolean,
-  ): { body: Record<string, unknown>; betas: string[] } {
+  ): { body: Record<string, unknown>; betas: string[]; markedIndex: number } {
     const traits = claudeModelTraits(this.settings.model);
     const official = isAnthropicApi(this.endpoint);
     const { system, messages: anthropicMessages } = this.convertMessages(messages, traits, official);
@@ -450,13 +482,14 @@ export class AnthropicClient {
     }
 
     const betas: string[] = [];
+    let markedIndex = -1;
     if (official) {
       // Prompt cache: marks at the end of the system prompt and of the saved chat (an hour
-      // while Donny talks with her), and the automatic one at the end for this turn's own
-      // rounds (5 minutes). See markCacheBreakpoints.
+      // in her own chats), and the automatic one at the end for this turn's own rounds
+      // (5 minutes). See markCacheBreakpoints.
       const long: CacheControl = this.settings.promptCacheTtl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
       if (system) body.system = [{ type: 'text', text: system, cache_control: long }];
-      markCacheBreakpoints(anthropicMessages, long);
+      markedIndex = markCacheBreakpoints(anthropicMessages, long);
       body.cache_control = { type: 'ephemeral' };
       if (traits.serverFallback) {
         // A safety-classifier decline is answered by the model Anthropic recommends instead of nothing
@@ -470,7 +503,31 @@ export class AnthropicClient {
       }
     }
 
-    return { body, betas };
+    return { body, betas, markedIndex };
+  }
+
+  /**
+   * Hands a request that went through to the keep-alive (lib/cache-keepalive.ts), so her
+   * cached prompt can be read again before its hour runs out. Only requests with an
+   * hour's marks and her whole tool list: a forced round ('required') may narrow the tools
+   * (and on the 5.x models it is still sent as tool_choice auto), a tools-off round has
+   * none, so neither has the prefix her next message starts with.
+   */
+  private rememberForKeepAlive(
+    body: Record<string, unknown>, betas: string[], markedIndex: number, startedAt: number,
+    toolChoice: 'auto' | 'required' | 'none' | undefined,
+  ): void {
+    const who = this.settings.cacheKeepAlive;
+    if (!who || this.settings.promptCacheTtl !== '1h' || markedIndex < 0) return;
+    if (toolChoice === 'required' || toolChoice === 'none' || !body.tools) return;
+    rememberWarmRequest({
+      ...who,
+      model: this.settings.model,
+      url: `${this.endpoint}/v1/messages`,
+      headers: this.headers(betas.filter(b => !b.startsWith('server-side-fallback'))),
+      body: keepAliveBody(body, markedIndex),
+      startedAt,
+    });
   }
 
   private headers(betas: string[]): Record<string, string> {
@@ -495,9 +552,10 @@ export class AnthropicClient {
     toolChoice?: 'auto' | 'required' | 'none',
     onConnected?: () => void,
   ): AsyncGenerator<ChatCompletionChunk, void, unknown> {
-    const { body, betas } = this.buildRequest(messages, tools, toolChoice, true);
+    const { body, betas, markedIndex } = this.buildRequest(messages, tools, toolChoice, true);
 
     const url = `${this.endpoint}/v1/messages`;
+    const startedAt = Date.now();
 
     const response = await fetch(url, {
       method: 'POST',
@@ -511,6 +569,7 @@ export class AnthropicClient {
       throw new Error(`Anthropic request failed: ${response.status} - ${error}`);
     }
     onConnected?.();
+    this.rememberForKeepAlive(body, betas, markedIndex, startedAt, toolChoice);
 
     const reader = response.body?.getReader();
     if (!reader) throw new Error('No response body');

@@ -1521,16 +1521,22 @@ export function ChoomEditPanel({ choom, open, onOpenChange, onSave, onDelete }: 
                           // If the saved model isn't in the live list, don't let <SelectValue/> display it
                           // as the selected text — clear the value so the placeholder surfaces the warning.
                           const stale = !!llmModel && !liveOptions.some((m) => m.id === llmModel);
+                          // "Default" is what the server runs when her model is blank: the first
+                          // model in this provider's saved list (app/api/chat/route.ts, Layer 3b),
+                          // not the first of the live list. They differed (Dec 28 2026): the menu
+                          // said Default (claude-sonnet-5-6) and she ran on claude-opus-5. Picking
+                          // it saves that model by name, so she stays on it if the list changes.
+                          const serverDefault = selectedProvider.models?.[0] || liveOptions[0].id;
                           return (
                             <Select
                               value={stale ? '' : (llmModel || '_default')}
-                              onValueChange={(v) => setLlmModel(v === '_default' ? '' : v)}
+                              onValueChange={(v) => { if (v) setLlmModel(v === '_default' ? serverDefault : v); }}
                             >
                               <SelectTrigger>
                                 <SelectValue placeholder={stale ? `⚠ Saved: ${llmModel} (not available — pick one)` : 'Select model'} />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="_default">Default ({liveOptions[0].name})</SelectItem>
+                                <SelectItem value="_default">Default ({serverDefault})</SelectItem>
                                 {liveOptions.map((m) => (
                                   <SelectItem key={m.id} value={m.id}>
                                     <span className="flex items-center gap-2">

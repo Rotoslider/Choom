@@ -212,6 +212,22 @@ export const BUILTIN_LLM_PROFILES: LLMModelProfile[] = [
     maxTokens: 32000,
     contextLength: 1000000,
   },
+  // The 5.6 models think on every request too (it can't be turned off), so the same room
+  // for thinking. Without a profile Sonnet 5.6 ran on the app's default limit (2026-12-29).
+  {
+    modelId: 'claude-sonnet-5-6',
+    label: 'Claude Sonnet 5.6',
+    builtIn: true,
+    maxTokens: 32000,
+    contextLength: 1000000,
+  },
+  {
+    modelId: 'claude-opus-5-6',
+    label: 'Claude Opus 5.6',
+    builtIn: true,
+    maxTokens: 32000,
+    contextLength: 1000000,
+  },
   {
     modelId: 'claude-opus-5',
     label: 'Claude Opus 5',

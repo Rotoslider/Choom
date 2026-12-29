@@ -4,6 +4,7 @@ import path from 'path';
 import prisma from '@/lib/db';
 import { normalizeChoomPermissions, serializeChoomPermissions } from '@/lib/choom-permissions';
 import { avatarLink, isAvatarLink } from '@/lib/choom-avatar';
+import { modelChanges } from '@/lib/choom-model-changes';
 
 // GET /api/chooms/[id] - Get a single choom
 export async function GET(
@@ -66,6 +67,14 @@ export async function PUT(
     const { id } = await params;
     const body = await request.json();
     const { name, description, avatarUrl, systemPrompt, voiceId, ttsProviderId, llmModel, llmEndpoint, llmProviderId, llmTimeoutSec, imageSettings, companionId, llmFallbackModel1, llmFallbackProvider1, llmFallbackModel2, llmFallbackProvider2, groupChatModel, groupChatProvider, wakeModel, wakeProvider, permissions } = body;
+
+    // Which models a save changes, in the log (2026-12-29): on Dec 28 a save left Genesis's
+    // model blank and nothing showed how, so she ran on the provider's first model for a day.
+    const before = await prisma.choom.findUnique({ where: { id } });
+    if (before) {
+      const changes = modelChanges(before as unknown as Record<string, unknown>, body);
+      if (changes.length > 0) console.log(`   🛠️  ${before.name}'s models saved: ${changes.join('; ')}`);
+    }
 
     const choom = await prisma.choom.update({
       where: { id },

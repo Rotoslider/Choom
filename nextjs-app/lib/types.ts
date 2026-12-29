@@ -195,6 +195,17 @@ export interface AppSettings {
   ownerLocation?: string;
 }
 
+/** The chat a cached prompt belongs to (LLMSettings.cacheKeepAlive). */
+export interface CacheKeepAliveOwner {
+  choomId: string;
+  choomName: string;
+  chatId: string;
+  /** historyWindowStart when the turn ran; once the chat's window moves on, the cached history is no longer hers. */
+  windowStart: number;
+  /** The provider that answers (filled in once the route has chosen it), for the usage record. */
+  providerId?: string;
+}
+
 export interface LLMSettings {
   endpoint: string;
   model: string;
@@ -212,8 +223,14 @@ export interface LLMSettings {
   reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'; // see LLMModelProfile.reasoningEffort
   replyInReasoning?: boolean; // see LLMModelProfile.replyInReasoning
   toolExposure?: 'full' | 'skills'; // see LLMModelProfile.toolExposure
-  /** Anthropic prompt-cache lifetime for this turn: '1h' while Donny talks with her, else 5 minutes (lib/anthropic-client.ts). */
+  /** Anthropic prompt-cache lifetime for this turn: '1h' in her own chats, 5 minutes in rooms and delegations (lib/anthropic-client.ts). */
   promptCacheTtl?: '5m' | '1h';
+  /**
+   * Whose cached prompt the keep-alive may read again between her messages
+   * (lib/cache-keepalive.ts); set by the chat route for her own chats. Plain data: the
+   * settings are copied from layer to layer, and every copy points at this same object.
+   */
+  cacheKeepAlive?: CacheKeepAliveOwner;
   // Planner model — optional fast model for plan creation (JSON generation)
   plannerModel?: string;
   plannerEndpoint?: string;
