@@ -490,3 +490,12 @@ button.ghost.due { border-color: #e0a040; color: #e0a040; }
 .long-take { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .long-take video { height: 180px; aspect-ratio: 832 / 1088; background: #000; border-radius: 6px; }
 .long-copy { padding-top: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+.long-new { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; margin: 10px 0 14px; background: var(--panel); }
+.long-new h4, .long-list-head { margin: 0 0 4px; font-size: 14px; }
+.long-new .custom-form { margin-top: 6px; }
+.custom-form .wide2 { grid-column: span 2; }
+details.long-move > summary { cursor: pointer; list-style: none; }
+details.long-move > summary::-webkit-details-marker { display: none; }
+details.long-move > summary::before { content: '\25B8'; color: var(--muted); margin-right: 6px; }
+details.long-move[open] > summary::before { content: '\25BE'; }
+details.long-move:not([open]) { gap: 0; }

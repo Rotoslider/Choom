@@ -2530,13 +2530,18 @@ pollJobs();
 // pick it re roll it or discard it"; a dissolve or a fade between pieces "on the ones I cant get to blend seamless".
 const LONG_STATUS = { unplanned: 'not planned', planned: 'planned', queued: 'rendering', rendered: 'to review', kept: 'kept', dropped: 'dropped' };
 state.longOutfit ||= {};
+state.longOpen ??= null;  // the long move whose card is open (one at a time is enough)
 function renderLongMoves() {
   const c = state.choom, moves = c.longMoves || {};
   $('#longCount').textContent = Object.keys(moves).length ? `(${Object.keys(moves).length})` : '';
   const fulls = Object.keys(c.looks).filter((l) => l.split('@')[0] === 'full' && c.looks[l].picture);
   const spots = Object.entries(c.longSpots || {});  // her spots at whole-glass places: {porch: "porch"}
-  $('#longLook').replaceChildren(...fulls.map((l) => el('option', { value: l }, l)),
-    ...(spots.length ? [el('optgroup', { label: 'at a place' }, ...spots.map(([l, w]) => el('option', { value: l }, l === w ? `${l} (her ${w})` : `${l} (at her ${w})`)))] : []));
+  const was = $('#longLook').value;  // kept across a refresh: a draft or a save elsewhere re-shows the page
+  $('#longLook').replaceChildren(
+    el('optgroup', { label: 'her full body' }, ...fulls.map((l) => el('option', { value: l }, l === 'full' ? 'full body, her usual clothes' : `full body, ${l.split('@')[1]}`))),
+    ...(spots.length ? [el('optgroup', { label: 'at a place (made under each sky)' }, ...spots.map(([l, w]) => el('option', { value: l }, `${l}, at her ${w}`)))] : []));
+  if (was && [...$('#longLook').options].some((o) => o.value === was)) $('#longLook').value = was;
+  $('#longListHead').hidden = !Object.keys(moves).length;
   $('#longList').replaceChildren(...Object.entries(moves).map(([key, m]) => longCard(key, m, fulls)));
 }
 function longCard(key, m, fulls) {
@@ -2634,7 +2639,7 @@ function longCard(key, m, fulls) {
       el('option', { value: 'poses' }, 'through pose pictures (sitting, lying ...)'));
     const go = el('button', { type: 'button', tip: 'A first draft of its poses and pieces, replacing the ones above: edit them before planning' }, 'Draft the pieces');
     go.onclick = attempt(async () => {
-      if (pieces.some((p) => !['unplanned'].includes(p.status)) && !confirm('Some pieces are planned or rendered already. Replace the plan with a new draft?')) return;
+      if (pieces.some((p) => !['unplanned'].includes(p.status)) && !confirm(`This replaces the pieces of "${m.name}" with a new draft. Its clips and its joined move stay, but its plan changes. Replace them?`)) return;
       go.disabled = true; go.textContent = 'Drafting...';
       try {
         const { draft } = await api('/api/longdraft', { description: text.value, mode: mode.value, choom: cid, key, outfit: outfit || undefined });
@@ -2642,8 +2647,14 @@ function longCard(key, m, fulls) {
       } finally { go.disabled = false; go.textContent = 'Draft the pieces'; }
     });
     go.className = 'primary';
-    return el('div', { className: 'long-draft' }, el('label', { className: 'field' }, 'What happens, start to finish', text),
+    const row = el('div', { className: 'long-draft' }, el('label', { className: 'field' }, `What happens in "${m.name}", start to finish`, text),
       el('div', { className: 'long-draft-go' }, mode, go));
+    if (!pieces.some((p) => p.status !== 'unplanned')) return row;
+    // Started already: drafting again replaces its pieces, so it's tucked behind a button.
+    row.hidden = true;
+    go.textContent = 'Draft again';
+    const show = el('button', { type: 'button', onclick: () => { row.hidden = false; show.hidden = true; } }, 'Draft its pieces again...');
+    return el('div', {}, show, row);
   }
   const sisters = state.chooms.map((x) => x.id || x).filter((x) => x !== cid);
   const copyTo = el('select', {}, ...sisters.map((x) => el('option', { value: x }, x)));
@@ -2653,8 +2664,14 @@ function longCard(key, m, fulls) {
   const kept = pieces.length && pieces.every((p) => p.status === 'kept' && !p.stale);
   const joined = (m.joined || {})[outfit];
   const joinedName = joined?.clip;
-  return el('div', { className: 'long-move' },
-    el('div', { className: 'long-head' }, el('h4', {}, m.name), el('span', { className: 'muted' }, `${key}, from ${m.look}${outfit ? `@${outfit}` : ''}`)),
+  const keptN = pieces.filter((p) => p.status === 'kept' && !p.stale).length;
+  const onGlass = Object.values(m.joined || {}).some((j) => state.choom.sequence.includes(j.clip));
+  const where = place ? `at her ${m.world}, ${m.look}` : 'her full body';
+  const how = Object.keys(m.joined || {}).length ? `joined${onGlass ? ', on the glass' : ''}` : m.plan.length ? `${keptN} of ${m.plan.length} pieces kept` : 'no pieces yet';
+  const openKey = `${cid}/${key}`;
+  return el('details', { className: 'long-move', open: state.longOpen === openKey,
+                         ontoggle: (e) => { if (e.target.open) state.longOpen = openKey; else if (state.longOpen === openKey) state.longOpen = null; } },
+    el('summary', { className: 'long-head' }, el('h4', {}, m.name), el('span', { className: 'muted' }, `${key} · ${where} · ${how}`)),
     m.about ? el('p', { className: 'hint' }, m.about) : null,
     el('div', { className: 'long-row' }, el('label', {}, place ? 'Under' : 'In', el('select', { onchange: (e) => { state.longOutfit[`${cid}/${key}`] = e.target.value; render(); } },
       ...outfits.map((o) => el('option', { value: o, selected: o === outfit }, outfitWord(o))))),
@@ -2679,8 +2696,21 @@ $('#longCreate').addEventListener('click', attempt(async () => {
   const key = $('#longKey').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   const name = $('#longName').value.trim();
   if (!key || !name) return toast('A short name and what she asks for, please', true);
-  state.choom = (await api(`/api/choom/${state.cid}/long`, { op: 'create', key, name, about: $('#longAbout').value.trim(), look: $('#longLook').value })).choom;
-  $('#longKey').value = ''; $('#longName').value = ''; $('#longAbout').value = '';
-  toast(`${name}: add its pieces`);
+  const cid = state.cid, what = $('#longWhat').value.trim(), go = $('#longCreate');
+  state.choom = (await api(`/api/choom/${cid}/long`, { op: 'create', key, name, about: $('#longAbout').value.trim(), look: $('#longLook').value })).choom;
+  state.longOpen = `${cid}/${key}`;
+  let said = `${name}: made. Add its pieces below`;
+  if (what) {  // its first pieces, drafted from what happens (the Mac's LM Studio)
+    go.disabled = true; go.textContent = 'Drafting its pieces...';
+    try {
+      const { draft } = await api('/api/longdraft', { description: what, mode: $('#longMode').value, choom: cid, key });
+      state.choom = (await api(`/api/choom/${cid}/long`, { op: 'plan', key, pieces: draft.pieces, poses: draft.poses })).choom;
+      said = `${name}: ${draft.pieces.length} pieces drafted. Read them over, then Plan piece 1`;
+    } catch (e) {
+      said = `${name}: made, but the draft didn't work (${e.message}). Draft it in its card`;
+    } finally { go.disabled = false; go.textContent = 'Make the long move'; }
+  }
+  for (const id of ['#longKey', '#longName', '#longAbout', '#longWhat']) $(id).value = '';
+  toast(said);
   render();
 }));
