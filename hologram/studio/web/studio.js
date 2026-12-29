@@ -2557,9 +2557,10 @@ function longCard(key, m, fulls) {
       const upload = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(f); });
       await send({ op: 'pose', pose, upload }, `picture for ${pose} saved`)();
     }) });
-    return el('div', { className: 'row' }, el('b', {}, pose), ` ${m.poses[pose].about || ''} `,
-      pic ? el('img', { src: pictureUrl(pic), className: 'thumb', title: pic, style: 'height:90px' }) : el('span', { className: 'muted' }, 'no picture yet: '),
-      el('label', { tip: 'Her in this pose, the same size and framing as her full-body look, on black' }, pic ? ' new picture ' : ' send one ', file));
+    return el('div', { className: 'long-pose' },
+      pic ? el('img', { src: pictureUrl(pic), title: pic }) : el('div', { className: 'long-nopic' }, 'no picture yet'),
+      el('div', { className: 'long-pose-text' }, el('b', {}, pose), el('span', { className: 'muted' }, m.poses[pose].about || ''),
+        el('label', { className: 'long-file', tip: 'Her in this pose, the same size and framing as her full-body look, on black' }, pic ? 'New picture: ' : 'Send a picture: ', file)));
   });
   // Its pieces: from, to, seconds, join, how she starts (after a free end or in a pose), what she does.
   const ends = ['look', ...poses];
@@ -2569,8 +2570,11 @@ function longCard(key, m, fulls) {
     const to = sel([['', 'free (wherever it ends)'], ...ends.map((x) => [x, x === 'look' ? 'her look' : x])], p.to, 'to');
     const secs = sel([5, 7, 10, 12, 15].map((s) => [String(s), `${s} s`]), p.seconds, 'seconds');
     const join = sel([['cut', 'cut'], ['dissolve', 'dissolve'], ['fade', 'fade through black']], p.join, 'join');
-    const starts = el('input', { name: 'startsAs', value: p.startsAs || '', placeholder: 'how she is at the start (after a free end): sitting cross-legged on the floor ...' });
-    const text = el('textarea', { name: 'text', rows: 2, value: p.text });
+    const starts = el('input', { name: 'startsAs', value: p.startsAs || '', placeholder: 'sitting cross-legged on the floor facing the viewer, her hands resting on her knees' });
+    const text = el('textarea', { name: 'text', rows: 3, value: p.text });
+    // How she starts matters only after a free end (or to say more than a pose's own words): hidden from her look.
+    const startsField = el('label', { className: 'field', hidden: p.from === 'look' }, 'How she is at the start', starts);
+    from.addEventListener('change', () => { startsField.hidden = from.value === 'look'; });
     const st = pieces[i] || {};
     const name = st.name;
     const actions = [];
@@ -2579,7 +2583,7 @@ function longCard(key, m, fulls) {
       await api('/api/render', { picks: [[cid, name]] }); toast(`piece ${i + 1} rendering`); await openChoom(cid, true);
     }) }, 'Render'));
     if (st.status === 'rendered' || st.status === 'kept') {
-      actions.push(el('video', { src: clipUrl(name), controls: true, muted: true, style: 'height:160px' }));
+      actions.push(el('video', { src: clipUrl(name), controls: true, muted: true }));
       if (st.status === 'rendered') actions.push(el('button', { type: 'button', onclick: attempt(async () => {
         const r = await api(`/api/choom/${cid}/status`, { names: [name], status: 'kept' }); state.choom = r.choom; if (r.said) toast(r.said.join('; ')); render();
       }) }, 'Keep'));
@@ -2587,10 +2591,15 @@ function longCard(key, m, fulls) {
         state.choom = (await api(`/api/choom/${cid}/reroll`, { names: [name] })).choom; toast(`piece ${i + 1} planned again with a new seed`); render();
       }) }, 'Re-roll'));
     }
+    const tagClass = st.stale ? 'tag flag' : st.status === 'kept' ? 'tag status-kept' : 'tag';
+    const video = actions.find((a) => a.tagName === 'VIDEO');
     return el('div', { className: 'long-piece' },
-      el('div', { className: 'row' }, el('b', {}, `Piece ${i + 1}`), ' from ', from, ' to ', to, ' ', secs, i < m.plan.length - 1 ? [' then ', join] : null,
-        el('span', { className: 'tag' }, (LONG_STATUS[st.status] || st.status || '') + (st.stale ? ', stale: re-roll' : ''))),
-      el('div', { className: 'row' }, starts), el('div', { className: 'row' }, text), el('div', { className: 'row' }, ...actions));
+      el('div', { className: 'long-row' }, el('b', {}, `Piece ${i + 1}`),
+        el('label', {}, 'from', from), el('label', {}, 'to', to), el('label', {}, 'length', secs),
+        i < m.plan.length - 1 ? el('label', {}, 'then', join) : null,
+        el('span', { className: tagClass }, (LONG_STATUS[st.status] || st.status || '') + (st.stale ? ', stale: re-roll it' : ''))),
+      startsField, el('label', { className: 'field' }, 'What she does', text),
+      actions.length ? el('div', { className: 'long-take' }, video || null, el('div', { className: 'long-row' }, ...actions.filter((a) => a !== video))) : null);
   });
   const box = el('div', { className: 'long-pieces' }, ...rows);
   const readPieces = () => $$('.long-piece', box).map((d) => {
@@ -2625,33 +2634,38 @@ function longCard(key, m, fulls) {
         await send({ op: 'plan', pieces: draft.pieces, poses: { ...posesNow(), ...draft.poses } }, `${draft.pieces.length} pieces drafted: read them over, then Plan piece 1`)();
       } finally { go.disabled = false; go.textContent = 'Draft the pieces'; }
     });
-    return el('div', { className: 'row' }, text, mode, go);
+    go.className = 'primary';
+    return el('div', { className: 'long-draft' }, el('label', { className: 'field' }, 'What happens, start to finish', text),
+      el('div', { className: 'long-draft-go' }, mode, go));
   }
   const sisters = state.chooms.map((x) => x.id || x).filter((x) => x !== cid);
   const copyTo = el('select', {}, ...sisters.map((x) => el('option', { value: x }, x)));
-  const copyRow = el('div', { className: 'row' }, 'Copy it to ', copyTo, el('button', { type: 'button', tip: 'Her plan, poses and pieces; her own pictures are made from her look', onclick: attempt(async () => {
+  const copyRow = el('div', { className: 'long-row long-copy' }, 'Copy it to', copyTo, el('button', { type: 'button', tip: 'Her plan, poses and pieces; her own pictures are made from her look', onclick: attempt(async () => {
     await api('/api/longcopy', { from: cid, key, to: copyTo.value }); toast(`${m.name}: copied to ${copyTo.value}; plan its pieces in her Long moves`);
   }) }, 'Copy'));
   const kept = pieces.length && pieces.every((p) => p.status === 'kept' && !p.stale);
   const joined = (m.joined || {})[outfit];
   const joinedName = joined?.clip;
-  return el('div', { className: 'long-move card' },
-    el('h4', {}, `${m.name} `, el('span', { className: 'muted' }, `(${key}, from ${m.look}${outfit ? `@${outfit}` : ''})`)),
+  return el('div', { className: 'long-move' },
+    el('div', { className: 'long-head' }, el('h4', {}, m.name), el('span', { className: 'muted' }, `${key}, from ${m.look}${outfit ? `@${outfit}` : ''}`)),
     m.about ? el('p', { className: 'hint' }, m.about) : null,
-    el('div', { className: 'row' }, 'In ', el('select', { onchange: (e) => { state.longOutfit[`${cid}/${key}`] = e.target.value; render(); } },
-      ...outfits.map((o) => el('option', { value: o, selected: o === outfit }, o || 'her usual clothes'))),
-      el('span', { className: 'muted' }, ' (each set of clothes has its own pieces and pose pictures)')),
-    el('h5', {}, 'Poses'), ...poseRows, el('button', { type: 'button', onclick: addPose }, 'Add a pose'),
+    el('div', { className: 'long-row' }, el('label', {}, 'In', el('select', { onchange: (e) => { state.longOutfit[`${cid}/${key}`] = e.target.value; render(); } },
+      ...outfits.map((o) => el('option', { value: o, selected: o === outfit }, o || 'her usual clothes')))),
+      el('span', { className: 'muted' }, 'each set of clothes has its own pieces and pose pictures')),
+    el('h5', {}, 'Poses'), ...poseRows,
+    el('div', { className: 'long-row' }, el('button', { type: 'button', onclick: addPose }, 'Add a pose'),
+      poses.length ? null : el('span', { className: 'muted' }, 'none: its pieces chain from last frames')),
     el('h5', {}, 'Pieces'), draftRow(), box,
-    el('div', { className: 'row' },
-      el('button', { type: 'button', onclick: () => send({ op: 'plan', pieces: readPieces(), poses: posesNow() }, 'pieces saved')() }, 'Save the pieces'),
+    el('div', { className: 'long-row' },
+      el('button', { type: 'button', className: 'primary', onclick: () => send({ op: 'plan', pieces: readPieces(), poses: posesNow() }, 'pieces saved')() }, 'Save the pieces'),
       el('button', { type: 'button', onclick: addPiece }, 'Add a piece'),
-      el('button', { type: 'button', disabled: !kept, tip: kept ? 'One clip from every piece, kept: then put it on the glass and build her' : 'every piece kept first', onclick: send({ op: 'join' }, 'joined') }, 'Join'),
-      joinedName ? [el('video', { src: clipUrl(joinedName), controls: true, muted: true, style: 'height:160px' }),
+      el('button', { type: 'button', className: 'primary', disabled: !kept, tip: kept ? 'One clip from every piece, kept: then put it on the glass and build her' : 'every piece kept first', onclick: send({ op: 'join' }, 'joined') }, 'Join')),
+    joinedName ? el('div', { className: 'long-take long-joined' }, el('video', { src: clipUrl(joinedName), controls: true, muted: true }),
+      el('div', { className: 'long-row' }, el('b', {}, 'Joined'), el('span', { className: 'muted' }, `${Math.round((joined.frames || 0) / 24)} s`),
         el('label', {}, el('input', { type: 'checkbox', checked: state.choom.sequence.includes(joinedName), onchange: attempt(async (e) => {
           state.choom = (await api(`/api/choom/${cid}/place`, { names: [joinedName], on: e.target.checked })).choom;
           toast(e.target.checked ? 'on the glass after her next build' : 'off the glass after her next build'); render();
-        }) }), ' on the glass')] : null),
+        }) }), 'on the glass'))) : null,
     copyRow);
 }
 $('#longCreate').addEventListener('click', attempt(async () => {

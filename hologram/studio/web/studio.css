@@ -461,3 +461,32 @@ select.model-choice:hover { color: var(--fg); }
 
 /* Restart the Studio, when its code is newer than the running program */
 button.ghost.due { border-color: #e0a040; color: #e0a040; }
+
+/* --- Long moves (Plan & render > Long moves) --------------------------------------------------- */
+.long-move { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin: 12px 0; display: grid; gap: 10px; }
+.long-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.long-head h4 { margin: 0; font-size: 15px; }
+.long-move h5 { margin: 8px 0 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.long-move .hint { margin: 0; }
+.long-move .muted { color: var(--muted); font-size: 12px; }
+.long-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.long-row label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; }
+.long-move input, .long-move select, .long-move textarea { padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--bg); color: var(--fg); }
+.long-move input[type=file] { padding: 3px; font-size: 12px; }
+.long-move input[type=checkbox] { padding: 0; }
+.long-move .field { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+.long-move .field input, .long-move .field textarea { width: 100%; resize: vertical; }
+.long-move button { padding: 5px 12px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--panel-2); cursor: pointer; white-space: nowrap; }
+.long-move button.primary { border-color: var(--tint); background: var(--tint); color: #07080b; font-weight: 600; }
+.long-move button:disabled { opacity: .45; cursor: default; }
+.long-pose { display: flex; gap: 12px; align-items: center; }
+.long-pose img, .long-nopic { height: 96px; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 6px; background: #000; flex: none; }
+.long-nopic { display: grid; place-items: center; color: var(--faint); font-size: 11px; text-align: center; }
+.long-pose-text { display: grid; gap: 4px; min-width: 0; }
+.long-draft { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; align-items: end; }
+.long-draft-go { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.long-pieces { display: grid; gap: 10px; }
+.long-piece { border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 10px 12px; display: grid; gap: 8px; }
+.long-take { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.long-take video { height: 180px; aspect-ratio: 832 / 1088; background: #000; border-radius: 6px; }
+.long-copy { padding-top: 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
