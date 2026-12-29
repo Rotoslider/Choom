@@ -1401,6 +1401,13 @@ function skyNow() {
   if (weatherKind() === 'rain' || /overcast|mostly cloudy|^cloudy|rain|drizzle|shower|storm|thunder|fog|mist/.test(d)) return 'skygrey';
   return 'skyday';
 }
+// Where she goes first at a place under the sky now, if she has a loop there (prefs.json "skySpots", from her
+// project: Genesis wished for the steps on a grey day, the rail in snow and the post at night, and to be
+// surprised on clear days and at dusk; Dec 29 2026). null: no wish for this sky, any spot.
+function skySpot(p, world, sky) {
+  const want = p.prefs?.skySpots?.[world]?.[sky || 'dusk'];
+  return want && talkLoop(p, sky ? `${want}@${sky}` : want) >= 0 ? want : null;
+}
 // The look of a spot under the sky now, if she has it there (else its own, dusk).
 function skyLook(p, base) {
   const sky = skyNow();
@@ -1689,7 +1696,14 @@ function nextClip(p, after) {
     // A sky is not clothes: it changes at once (a cut), and she doesn't go back to dusk before she leaves.
     const skies = SKY.test(wear || '') || SKY.test(outfitOf(pose) || '');
     if (outfitOf(pose) !== wear && (skies ? !up && quiet : done || (!up && quiet && now - p.stay.since > PLACE_CHANGE_AFTER_MS))) {
-      const to = wear ? `${place}@${wear}` : place;
+      let to = wear ? `${place}@${wear}` : place;
+      if (skies && !up) {  // the sky changed: to her spot for the new sky, if she has one, with the same cut
+        const want = skySpot(p, worldOf(p, place), wear);
+        if (want && want !== place) {
+          to = wear ? `${want}@${wear}` : want;
+          p.stay.spotSince = now;
+        }
+      }
       const change = clips.map((c, k) => k).filter((k) => poseFrom(clips[k]) === pose && poseTo(clips[k]) === to);
       if (change.length) {
         const k = change[Math.floor(Math.random() * change.length)];
@@ -1818,7 +1832,8 @@ function nextClip(p, after) {
   if (p.moveWanted && free && !isPlace(pose) && !asleep && songWanted(p) < 0) {
     const there = clips.filter((c) => p.moveWanted.sources.has(c.source) && isPlace(poseFrom(c)) && poseFrom(c) === poseTo(c) && !outfitOf(poseFrom(c)));
     if (there.length && !clips.some((c) => p.moveWanted.sources.has(c.source) && goes(c))) {
-      const k = talkLoop(p, skyLook(p, poseFrom(there[Math.floor(Math.random() * there.length)])));
+      const first = skySpot(p, worldOf(p, poseFrom(there[0])), skyNow()) || poseFrom(there[Math.floor(Math.random() * there.length)]);
+      const k = talkLoop(p, skyLook(p, first));
       if (k >= 0) {
         p.moveWanted = null;
         p.cutFrom = pose;  // where she goes back to (p.stay.back)

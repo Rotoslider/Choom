@@ -436,7 +436,10 @@ class Project:
                            # worlds: the spots of a place that is several pictures ({"porchchair": "porch"}); one stay
                            # covers them and she moves between them (living.js spotMove).
                            **({"worlds": worlds} if (worlds := {l: k["world"] for l, k in sorted(self.looks.items())
-                                                                if k.get("world") and "@" not in l}) else {})}, indent=1) + "\n"
+                                                                if k.get("world") and "@" not in l}) else {}),
+                           # skySpots: where she goes first at a place under each sky ({"porch": {"skysnow": "porchrail"}};
+                           # Genesis's wish, Dec 29 2026; living.js skySpot).
+                           **({"skySpots": self.data["skySpots"]} if self.data.get("skySpots") else {})}, indent=1) + "\n"
         if not f.exists() or f.read_text() != text:
             part = f.with_suffix(".prefs-part")
             part.write_text(text)

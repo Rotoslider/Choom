@@ -333,6 +333,49 @@ Then **Render now**, or **Schedule** it for a time (23:00 unless you change it).
 slower while the GPU renders. Each clip shows up in Review as soon as it lands, with its sheet and
 checks, while the rest keep rendering.
 
+### Long moves
+
+A long move is a move of up to a few minutes that a Choom asks for by name: she sits down on the floor,
+stays a while, gets back up. It starts and ends on her full body and is made of 1 to 10 **pieces** of
+5 to 15 seconds, each an ordinary clip you render, watch, keep or re-roll. Open it under **Plan & render >
+Long moves**.
+
+1. **New long move**: a short name for the files (`sit`), what she asks for and what her closet calls it
+   ("sit on the floor a while"), what it is in a line, and the full-body look it starts in (her usual
+   clothes, or an outfit's full body).
+2. **Draft the pieces** (optional): say what happens, start to finish, and the Mac's LM Studio writes a
+   first plan of pieces (about 10 seconds). Read it over and change anything.
+3. Each piece goes **from** a picture **to** a picture:
+   - **her look**: her full-body picture. The first piece starts there and the last ends there.
+   - **free**: the piece ends wherever it ends, and the next piece starts on **the last frame before**.
+     Easiest: no pictures to make. The camera may zoom in a little as she sits and back out as she
+     stands, and a join can jump a little.
+   - **a pose**: a picture of her in the middle of the move (sitting on the floor), the same size and
+     framing as her look, on black, sent with **Add a pose** and its file button. A piece can go into it,
+     stay in it for a moment (from the pose to the same pose) or come out of it. Joins between pictures
+     are seamless and the framing stays put.
+   Each piece also has its length, **how she starts** (for a piece after a free end: "sitting
+   cross-legged on the floor, her hands on her knees") and **what she does**. Between two pieces the
+   join is a **cut**, a **dissolve** or a **fade through black** (a quarter second): a little blend hides
+   a join that jumps. **Save the pieces** after any change.
+4. **Plan** piece 1, **Render** it, watch it in the card, then **Keep** or **Re-roll**. Keeping a piece
+   that ends free saves its last frame as the next piece's start; plan the next piece only then. If you
+   re-roll a piece later, the pieces after it say **stale** and want a re-roll too. Pieces render on H3
+   unless you switch them.
+5. When every piece is kept, **Join** makes the move one clip (`<choom>_long_<name>`, kept, with its sheet in
+   Review). Tick **on the glass** and build her.
+
+On the glass she asks for it with glass_move and its name. It waits for real quiet (her whole reply
+over, nobody talking), plays at its own speed and she's silent through it; if she speaks, a message
+comes in or you talk at the tower, it fades and the glass cuts back to her. Her closet lists her long
+moves with their length.
+
+**Other clothes:** pick them in the card's **In** menu: each set of clothes has its own pieces (and pose
+pictures), planned from that outfit's full-body look with the same wording. **A sister:** **Copy it to**
+gives her the plan, poses and pieces (not the pictures); plan and render them in her look.
+
+Aloy's "sit on the floor a while" (30 s, three pieces from last frames, one dissolve) was the first.
+
 ### Video models
 
 Clips can render with more than one video model; `models.json` lists them. Each has a Wan2GP model for
