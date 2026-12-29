@@ -21,7 +21,14 @@ dropped), "dissolve" or "fade" (through black), JOIN_SECONDS long: a little blen
 The move lives in the project's "longMoves" {key: {name, about, look, poses: {pose: {about, pictures:
 {outfit or "": file}}}, pieces: [{from, to, text, seconds, join, startsAs}], joined: {outfit or "": {...}}}};
 its pieces are clips <choom>_[<outfit>-]longpiece_<key>_<n> with "longMove": key, "longPiece": n, and the
-joined move is <choom>_[<outfit>-]long_<key> (tools/clip_roles.py: moods long / longpiece)."""
+joined move is <choom>_[<outfit>-]long_<key> (tools/clip_roles.py: moods long / longpiece).
+
+At a place (Dec 29: Aloy wished to "sit on the porch steps a while"): a long move can start and end on a spot of
+one of her whole-glass places instead (look "porch", the steps; "world" in the move), under each sky the way a
+full-body one is made in each outfit (porch@skyday: its "outfit" is the sky). Its pieces show the place as one
+fixed view (the sentence of her loop there), its joined clip is <choom>_[<sky>-]long_<key>_<spot> so the glass
+knows where it starts (clip_roles), and the build puts it on the place's still picture like her other clips
+there (build.layers_spec: from and to the same spot). On the glass she's taken to that spot first (living.js)."""
 import json
 import re
 import subprocess
@@ -51,8 +58,25 @@ def piece_name(proj, key, n, outfit=None):
     return f"{proj.id}_{outfit + '-' if outfit else ''}longpiece_{key}_{n}"
 
 
+SKY_NAMES = {"": "dusk", "skyday": "a clear day", "skygrey": "a grey day", "skysnow": "snow", "skynight": "night"}
+
+
+def at_place(move):
+    """Its world ("porch") for a long move at a spot of one of her places, else None (her full body)."""
+    return move.get("world")
+
+
 def joined_name(proj, key, outfit=None):
-    return f"{proj.id}_{outfit + '-' if outfit else ''}long_{key}"
+    move = moves(proj).get(key) or {}
+    spot = f"_{move['look']}" if at_place(move) else ""  # where it starts, for the glass (clip_roles)
+    return f"{proj.id}_{outfit + '-' if outfit else ''}long_{key}{spot}"
+
+
+def place_spots(proj):
+    """Her spots at whole-glass places that a long move can start from: {look: world}, a look with a world,
+    a picture and a still picture of the place without her (its plate)."""
+    return {k: v["world"] for k, v in proj.looks.items()
+            if "@" not in k and v.get("world") and v.get("picture") and v.get("plate")}
 
 
 def create(proj, key, name, about="", look="full"):
@@ -63,10 +87,11 @@ def create(proj, key, name, about="", look="full"):
         raise ValueError(f"{proj.id} has a long move {key} already")
     if look not in proj.looks or not proj.looks[look].get("picture"):
         raise ValueError(f"no {look} look with a picture to start from")
-    if not (look == "full" or look.startswith("full")):
-        raise ValueError("a long move starts and ends in her full body (the full look)")
+    world = place_spots(proj).get(look)
+    if not (look == "full" or look.startswith("full") or world):
+        raise ValueError("a long move starts and ends in her full body (the full look) or at a spot of one of her places")
     moves(proj)[key] = {"name": name.strip(), "about": about.strip(), "look": look, "poses": {}, "pieces": [],
-                        "joined": {}, "created": time.strftime("%Y-%m-%d %H:%M")}
+                        "joined": {}, "created": time.strftime("%Y-%m-%d %H:%M"), **({"world": world} if world else {})}
     return moves(proj)[key]
 
 
@@ -137,6 +162,31 @@ def appearance(subject):
     return m.group(1) if m else subject.rstrip(". ")
 
 
+PLACE_POSE = re.compile(r", (?:she is )?(?:sitting|standing|lying|leaning|kneeling|perched|curled|seated|lounging|reclining|stretched|resting)\b")
+
+
+def place_appearance(subject):
+    """Her look's subject line at a place without how she is there: "A young woman with ..., wearing ..., is lit by
+    a warm lantern ... behind her" (every place look of the four has its pose words after a comma, Dec 29)."""
+    m = PLACE_POSE.search(subject)
+    return subject[:m.start()] if m else subject.rstrip(". ")
+
+
+FIXED_VIEW = re.compile(r"The picture is one fixed view:.*?only she moves\.")
+
+
+def fixed_view(proj, look):
+    """The sentence that holds the place still in her clips there ("The picture is one fixed view: the porch, the
+    steps, ... and only she moves."), from her loop at that spot under that sky, else a plain one."""
+    for c in proj.clips.values():
+        if c.get("from") == c.get("to") == look:
+            m = FIXED_VIEW.search(c.get("prompt") or "")
+            if m:
+                return m.group(0)
+    return ("The picture is one fixed view: everything around her stays exactly where it is in the frame and exactly "
+            "the same size from the first moment to the last, and only she moves.")
+
+
 def number_word(n):
     return {5: "five", 6: "six", 7: "seven", 10: "ten", 12: "twelve", 15: "fifteen"}.get(n, str(n))
 
@@ -144,26 +194,31 @@ def number_word(n):
 def prompt_for(proj, move, i, outfit=None):
     """A piece's prompt in the Studio's form (prompts.py): one locked-off take, who she is and how she starts,
     what she does, how it ends."""
-    look = proj.looks[look_of(move, outfit)]
+    name = look_of(move, outfit)
+    look = proj.looks[name]
     p = move["pieces"][i]
+    place = at_place(move)
     if p["from"] == LOOK:
         subject = look.get("subject", "").rstrip(". ")
     else:
         starts = p.get("startsAs") or (move["poses"].get(p["from"], {}).get("about") if p["from"] != LAST else "")
-        subject = appearance(look.get("subject", "")) + (f", {starts}" if starts else "")
+        subject = (place_appearance if place else appearance)(look.get("subject", "")) + (f", {starts}" if starts else "")
+    seen = "she stays in view the whole time" if place else "her whole body stays in view the whole time"
     if p["to"] == LOOK:
-        ending = "She ends exactly as the picture at the end shows her, standing relaxed in the same place, facing the viewer, her whole body in view."
+        ending = ("She ends exactly as the picture at the end shows her, back in the same place and pose as at the start." if place else
+                  "She ends exactly as the picture at the end shows her, standing relaxed in the same place, facing the viewer, her whole body in view.")
     elif p["to"] is None:
-        ending = "She ends calmly and holds still for a moment, her whole body in view."
+        ending = "She ends calmly and holds still for a moment, " + ("still in view." if place else "her whole body in view.")
     elif p["to"] == p["from"]:
         ending = "She stays in the same place and ends exactly as she began."
     else:
         ending = "She ends exactly as the picture at the end shows her."
     text = p["text"].rstrip(". ") + "."
+    view = f" {fixed_view(proj, name)}" if place else ""
     return (f"integrated_multimodal_description: [Shot 1] A {number_word(p['seconds'])}-second single take with a locked-off "
-            f"camera and no cuts. {subject}. {text} The camera stays locked off, framed exactly as at the start, and never "
-            f"zooms or pushes in; her whole body stays in view the whole time. {ending}\n"
-            f"overall_soundscape: Near silence, a soft room tone.")
+            f"camera and no cuts. {subject}.{view} {text} The camera stays locked off, framed exactly as at the start, and never "
+            f"zooms or pushes in; {seen}. {ending}\n"
+            f"overall_soundscape: Near silence, " + ("soft quiet surroundings." if place else "a soft room tone."))
 
 
 def picture_for(proj, move, key, i, side, outfit=None):
@@ -390,12 +445,20 @@ Joins: "cut" by default; "dissolve" between two pieces where she moves a lot. Ke
 gentle and natural, nothing she holds unless it says so. Never more than 10 pieces."""
 
 
-def draft(description, mode="free", seconds_total=None):
-    """{"poses": {...}, "pieces": [...]} drafted from a description, checked; ValueError if it can't be used."""
+DRAFT_PLACE = """
+THIS MOVE IS AT A PLACE, not on black: she starts and ends as her look there shows her: {start}.
+The camera never moves and the place stays still. Her "look" is that: the first piece starts from it, the last piece
+ends back in it (the same spot and pose), so she never leaves at the end. Write what she does there, at that spot."""
+
+
+def draft(description, mode="free", seconds_total=None, start=None):
+    """{"poses": {...}, "pieces": [...]} drafted from a description, checked; ValueError if it can't be used.
+    start: her look's subject line at a place, for a long move there (it starts and ends as that says)."""
     import urllib.request
     ask = f"MODE {mode}\nThe move: {description.strip()}" + (f"\nAbout {seconds_total} seconds in all." if seconds_total else "")
+    system = DRAFT_SYSTEM + (DRAFT_PLACE.format(start=start.rstrip(". ")) if start else "")
     body = {"model": DRAFT_MODEL, "temperature": 0.4, "max_tokens": 3000, "reasoning_effort": "low",
-            "messages": [{"role": "system", "content": DRAFT_SYSTEM}, {"role": "user", "content": ask}]}
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": ask}]}
     req = urllib.request.Request(DRAFT_ENDPOINT, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=180) as r:
@@ -411,14 +474,20 @@ def draft(description, mode="free", seconds_total=None):
         raise ValueError("the drafter's plan couldn't be read")
     poses = {k.lower(): str(v) for k, v in (plan.get("poses") or {}).items() if KEY.fullmatch(k.lower())}
     move = {"poses": {k: {"about": v, "pictures": {}} for k, v in poses.items()}}
-    pieces = check_pieces(move, plan.get("pieces") or [])
+    raw = [p for p in plan.get("pieces") or [] if isinstance(p, dict)][:MAX_PIECES]
+    if raw:  # its two fixed ends, which the drafter sometimes misses (Dec 29: a last piece ending free at the porch)
+        raw[0]["from"], raw[-1]["to"] = LOOK, LOOK
+    pieces = check_pieces(move, raw)
     return {"poses": poses, "pieces": pieces}
 
 
 def copy_plan(source_move):
     """What a sister gets when a long move is copied to her: its name, what it is, its poses (no pictures: hers
-    are made from her own look) and its pieces, to plan and render in her look."""
-    return {"name": source_move["name"], "about": source_move.get("about", ""), "look": "full",
+    are made from her own look) and its pieces, to plan and render in her look. One at a place keeps its spot
+    (the sister has it too: studio/server.py checks)."""
+    return {"name": source_move["name"], "about": source_move.get("about", ""),
+            "look": source_move["look"] if at_place(source_move) else "full",
+            **({"world": source_move["world"]} if at_place(source_move) else {}),
             "poses": {p: {"about": v.get("about", ""), "pictures": {}} for p, v in source_move.get("poses", {}).items()},
             "pieces": [dict(p) for p in source_move["pieces"]], "joined": {}, "created": time.strftime("%Y-%m-%d %H:%M"),
             "copiedFrom": None}

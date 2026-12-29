@@ -2534,12 +2534,19 @@ function renderLongMoves() {
   const c = state.choom, moves = c.longMoves || {};
   $('#longCount').textContent = Object.keys(moves).length ? `(${Object.keys(moves).length})` : '';
   const fulls = Object.keys(c.looks).filter((l) => l.split('@')[0] === 'full' && c.looks[l].picture);
-  $('#longLook').replaceChildren(...fulls.map((l) => el('option', { value: l }, l)));
+  const spots = Object.entries(c.longSpots || {});  // her spots at whole-glass places: {porch: "porch"}
+  $('#longLook').replaceChildren(...fulls.map((l) => el('option', { value: l }, l)),
+    ...(spots.length ? [el('optgroup', { label: 'at a place' }, ...spots.map(([l, w]) => el('option', { value: l }, l === w ? `${l} (her ${w})` : `${l} (at her ${w})`)))] : []));
   $('#longList').replaceChildren(...Object.entries(moves).map(([key, m]) => longCard(key, m, fulls)));
 }
 function longCard(key, m, fulls) {
   const cid = state.cid;
-  const outfits = [...new Set(['', ...Object.keys(m.outfits || {}), ...fulls.filter((l) => l.includes('@')).map((l) => l.split('@')[1])])];
+  // A long move at a place is made under each sky its spot has (porch@skyday), as one on her full body is in each outfit.
+  const place = Boolean(m.world);
+  const lookNames = place ? Object.keys(state.choom.looks).filter((l) => l.split('@')[0] === m.look && state.choom.looks[l].picture) : fulls;
+  const outfits = [...new Set(['', ...Object.keys(m.outfits || {}), ...lookNames.filter((l) => l.includes('@')).map((l) => l.split('@')[1])])];
+  const SKY_WORDS = { '': 'dusk (its own picture)', skyday: 'a clear day', skygrey: 'a grey day', skysnow: 'snow', skynight: 'night' };
+  const outfitWord = (o) => (place ? SKY_WORDS[o] || o : o || 'her usual clothes');
   const outfit = state.longOutfit[`${cid}/${key}`] ?? '';
   const pieces = (m.outfits || {})[outfit] || m.plan.map((p, i) => ({ ...p, n: i + 1, status: 'unplanned' }));
   const poses = Object.keys(m.poses || {});
@@ -2560,7 +2567,7 @@ function longCard(key, m, fulls) {
     return el('div', { className: 'long-pose' },
       pic ? el('img', { src: pictureUrl(pic), title: pic }) : el('div', { className: 'long-nopic' }, 'no picture yet'),
       el('div', { className: 'long-pose-text' }, el('b', {}, pose), el('span', { className: 'muted' }, m.poses[pose].about || ''),
-        el('label', { className: 'long-file', tip: 'Her in this pose, the same size and framing as her full-body look, on black' }, pic ? 'New picture: ' : 'Send a picture: ', file)));
+        el('label', { className: 'long-file', tip: place ? 'Her in this pose at the spot, under this sky: the same view as the spot\'s picture' : 'Her in this pose, the same size and framing as her full-body look, on black' }, pic ? 'New picture: ' : 'Send a picture: ', file)));
   });
   // Its pieces: from, to, seconds, join, how she starts (after a free end or in a pose), what she does.
   const ends = ['look', ...poses];
@@ -2630,7 +2637,7 @@ function longCard(key, m, fulls) {
       if (pieces.some((p) => !['unplanned'].includes(p.status)) && !confirm('Some pieces are planned or rendered already. Replace the plan with a new draft?')) return;
       go.disabled = true; go.textContent = 'Drafting...';
       try {
-        const { draft } = await api('/api/longdraft', { description: text.value, mode: mode.value });
+        const { draft } = await api('/api/longdraft', { description: text.value, mode: mode.value, choom: cid, key, outfit: outfit || undefined });
         await send({ op: 'plan', pieces: draft.pieces, poses: { ...posesNow(), ...draft.poses } }, `${draft.pieces.length} pieces drafted: read them over, then Plan piece 1`)();
       } finally { go.disabled = false; go.textContent = 'Draft the pieces'; }
     });
@@ -2649,9 +2656,9 @@ function longCard(key, m, fulls) {
   return el('div', { className: 'long-move' },
     el('div', { className: 'long-head' }, el('h4', {}, m.name), el('span', { className: 'muted' }, `${key}, from ${m.look}${outfit ? `@${outfit}` : ''}`)),
     m.about ? el('p', { className: 'hint' }, m.about) : null,
-    el('div', { className: 'long-row' }, el('label', {}, 'In', el('select', { onchange: (e) => { state.longOutfit[`${cid}/${key}`] = e.target.value; render(); } },
-      ...outfits.map((o) => el('option', { value: o, selected: o === outfit }, o || 'her usual clothes')))),
-      el('span', { className: 'muted' }, 'each set of clothes has its own pieces and pose pictures')),
+    el('div', { className: 'long-row' }, el('label', {}, place ? 'Under' : 'In', el('select', { onchange: (e) => { state.longOutfit[`${cid}/${key}`] = e.target.value; render(); } },
+      ...outfits.map((o) => el('option', { value: o, selected: o === outfit }, outfitWord(o))))),
+      el('span', { className: 'muted' }, place ? `at her ${m.world}: each sky has its own pieces and pose pictures; on the glass it plays under the sky it's made for` : 'each set of clothes has its own pieces and pose pictures')),
     el('h5', {}, 'Poses'), ...poseRows,
     el('div', { className: 'long-row' }, el('button', { type: 'button', onclick: addPose }, 'Add a pose'),
       poses.length ? null : el('span', { className: 'muted' }, 'none: its pieces chain from last frames')),

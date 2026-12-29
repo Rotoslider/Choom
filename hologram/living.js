@@ -1823,14 +1823,38 @@ function nextClip(p, after) {
     (p.moments ||= new Set()).add(song);
     return song;
   }
-  if (p.moveWanted && free && isPlace(pose) && clips.some((c) => p.moveWanted.sources.has(c.source) && worldOf(p, basePose(poseTo(c))) === worldOf(p, basePose(pose)))) {
+  // A long move at a spot of one of her places (Aloy on her porch steps, Dec 29 2026): she's taken to that spot
+  // first, under the sky now (a cut, the way she arrives at the place or moves between its spots), and it plays
+  // from there once it's quiet (the move below). One made only under other skies doesn't play (server.py tells
+  // her so before it's sent, from the sky this page reports).
+  if (p.moveWanted && free && !asleep && !stage.on && p.leaving == null && songWanted(p) < 0 && longWanted(p) >= 0) {
+    const atPlace = clips.filter((c) => !c.bad && p.moveWanted.sources.has(c.source) && isLong(c) && isPlace(poseFrom(c)));
+    if (atPlace.length) {
+      const sky = skyNow(), made = atPlace.find((c) => (outfitOf(poseFrom(c)) || null) === sky);
+      const spot = made ? poseFrom(made) : null;
+      if (!spot) {
+        post('glass', { choom: p.id, missed: atPlace[0].source, why: 'not made under the sky now' });
+        p.moveWanted = null;
+      } else if (pose !== spot) {
+        const k = talkLoop(p, spot);
+        if (k >= 0) {
+          if (!isPlace(pose)) p.cutFrom = pose;  // where she goes back to when her stay there is up (p.stay.back)
+          post('glass', { choom: p.id, toSpot: spot, forLong: made.source });
+          return k;
+        }
+      } else if (p.stay) {
+        p.stay.until = Math.max(p.stay.until, performance.now() + PLACE_STAY_MS / 2);  // she waits there for it
+      }
+    }
+  }
+  if (p.moveWanted && free && isPlace(pose) && clips.some((c) => p.moveWanted.sources.has(c.source) && !isLong(c) && worldOf(p, basePose(poseTo(c))) === worldOf(p, basePose(pose)))) {
     p.moveWanted = null;  // asked for the place she's at: she stays longer
     if (p.stay) p.stay.until = performance.now() + PLACE_STAY_MS;
   }
   // A place with no clip that takes her there (her porch: the whole picture): she asked for it with its
   // loops (closet.py moves), and is there after a cut, at one of its spots under the sky now.
   if (p.moveWanted && free && !isPlace(pose) && !asleep && songWanted(p) < 0) {
-    const there = clips.filter((c) => p.moveWanted.sources.has(c.source) && isPlace(poseFrom(c)) && poseFrom(c) === poseTo(c) && !outfitOf(poseFrom(c)));
+    const there = clips.filter((c) => p.moveWanted.sources.has(c.source) && !isLong(c) && isPlace(poseFrom(c)) && poseFrom(c) === poseTo(c) && !outfitOf(poseFrom(c)));
     if (there.length && !clips.some((c) => p.moveWanted.sources.has(c.source) && goes(c))) {
       const first = skySpot(p, worldOf(p, poseFrom(there[0])), skyNow()) || poseFrom(there[Math.floor(Math.random() * there.length)]);
       const k = talkLoop(p, skyLook(p, first));
@@ -3799,6 +3823,7 @@ function sendStatus() {
     page: 'living', fps: glassOff ? 0 : fps, glassOff, choom: cp.name, body: body ? body.url : null, listening: heard(), mood, voiceOn, paused,
     queued: speech.queue.length, window: windowInfo(), clip: cp.alive && pl?.clip >= 0 ? cp.alive.clips[pl.clip]?.source : null,
     wearing: wearingNow(), feedS: Math.round((performance.now() - feedAt) / 1000),
+    sky: skyNow() || 'dusk',  // over her places now: a long move at one plays under the sky it's made for (server.py)
   });
 }
 setInterval(sendStatus, 2000);

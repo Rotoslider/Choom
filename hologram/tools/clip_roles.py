@@ -235,8 +235,12 @@ def clip_role(cid, src, home=None):
         # A long move (Dec 2026): <choom>_[<outfit>-]long_<name>, a move of up to a few minutes joined from its
         # pieces, <choom>_[<outfit>-]longpiece_<name>_<n> (studio/longmove.py). It starts and ends in her full
         # body, and the glass plays it only when she asks (glass_move), silent, like a song; the pieces are
-        # never on the glass.
-        frame = f"full@{outfit}" if outfit else "full"
+        # never on the glass. One at a spot of a place (Dec 29: Aloy on her porch steps) has the spot last,
+        # <choom>_[<sky>-]long_<name>_<spot>, and starts and ends there under that sky.
+        parts = action.split("_")
+        at = parts[2] if kind == "long" and len(parts) == 3 and parts[2] in spots else None
+        base = at or "full"
+        frame = f"{base}@{outfit}" if outfit else base
         return (["long"] if kind == "long" else ["longpiece"]), frame, frame
     moods, start, end = ROLES.get(action) or KINDS.get(kind) or ROLES["base"]
     if action in ("fallasleep", "fallasleep2", "wake", "wake2") and home != "main":

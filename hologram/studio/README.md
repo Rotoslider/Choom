@@ -374,6 +374,23 @@ moves with their length.
 pictures), planned from that outfit's full-body look with the same wording. **A sister:** **Copy it to**
 gives her the plan, poses and pieces (not the pictures); plan and render them in her look.
 
+**At a place (Dec 29):** a long move can also start and end on a spot of one of her whole-glass places
+(Aloy's porch steps: pick `porch` under **at a place** in **Starts in**). The card's menu is then **Under**,
+a sky instead of clothes: dusk (the spot's own picture), a clear day, a grey day, snow, night; each sky
+has its own pieces, planned from that sky's picture of the spot. Everything else is the same, with these
+differences:
+- Its pieces keep the place still: each prompt carries the "one fixed view" sentence of her loop at
+  that spot under that sky, so only she moves. Free ends work best here (pose pictures would have to be
+  made at the spot, under each sky).
+- The first piece starts on the spot's picture and the last ends back on it: she can't leave at the end
+  (Aloy's "then up and in" becomes settling back on the steps).
+- Joined, it's `<choom>_[<sky>-]long_<name>_<spot>` (aloy_skyday-long_steps_porch). The build puts her on
+  the place's still picture like her other clips there (two layers), so it can take a few minutes more.
+- On the glass she's taken to that spot first (a cut, like arriving), under the sky now, and it plays
+  once it's quiet; afterwards she's still at the place. Asked under a sky it isn't made for yet, the glass
+  tells her so and puts it on her render list (the wish's **Plan it** points you back here).
+- **Copy it to** a sister works when she has the same spot (Genesis has `porch`).
+
 Aloy's "sit on the floor a while" (30 s, three pieces from last frames, one dissolve) was the first.
 
 ### Video models

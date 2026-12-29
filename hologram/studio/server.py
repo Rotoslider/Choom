@@ -88,7 +88,7 @@ def details(proj):
     # What her moves are called on the glass (the Chooms' closet), beside the word each clip is named by.
     alive, worn = closet_mod.load(PORTRAITS, proj.id)
     words = sorted(closet_mod.moves(proj.id, alive, worn)) if alive.get("clips") else []
-    return {**proj.data, "longMoves": longmove.summary(proj), "stats": looks, "moveWords": words, "moveNames": move_names(), "moveGrid": move_grid(proj),
+    return {**proj.data, "longMoves": longmove.summary(proj), "longSpots": longmove.place_spots(proj), "stats": looks, "moveWords": words, "moveNames": move_names(), "moveGrid": move_grid(proj),
             "moveDefaults": {w: closet_mod.MOVE_NAMES[w] for w in words if w in closet_mod.MOVE_NAMES}, "problems": build.problems(proj), "glass": glass, "inManifest": build.in_manifest(proj.id),
             "closet": closet, "wishes": wishes(proj.id), "wishesDone": wishes_done(proj.id), "songs": songs_now(proj.id), "readiness": proj.readiness([n for n in built if n not in retaken]),
             # Earlier takes of re-rolled clips still on disk: {clip: [[history index, file]]}.
@@ -500,7 +500,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.start_build(data)
             if parts == ["api", "longdraft"]:  # a long move drafted from a description (longmove.draft), not saved
                 try:
-                    return self.send_json({"draft": longmove.draft(data.get("description", ""), data.get("mode", "free"))})
+                    start = None  # a long move at a place: it starts and ends as her look there shows her
+                    if data.get("choom") and data.get("key"):
+                        proj = Project.load(data["choom"])
+                        move = longmove.moves(proj).get(data["key"]) or {}
+                        if longmove.at_place(move):
+                            start = proj.looks.get(longmove.look_of(move, data.get("outfit") or None), {}).get("subject")
+                    return self.send_json({"draft": longmove.draft(data.get("description", ""), data.get("mode", "free"), start=start)})
                 except ValueError as e:
                     return self.fail(str(e))
             if parts == ["api", "longcopy"]:  # a long move copied to a sister: its plan, not its pictures
@@ -511,7 +517,10 @@ class Handler(BaseHTTPRequestHandler):
                 with editing(to) as proj:
                     if key in longmove.moves(proj):
                         return self.fail(f"{to} has a long move {key} already")
-                    if not proj.looks.get("full", {}).get("picture"):
+                    if longmove.at_place(move):  # at a place: she needs the same spot there, with its still picture
+                        if longmove.place_spots(proj).get(move["look"]) != move["world"]:
+                            return self.fail(f"{to} has no {move['look']} spot at her {move['world']} with a picture and its still picture")
+                    elif not proj.looks.get("full", {}).get("picture"):
                         return self.fail(f"{to} has no full-body look to start it from")
                     longmove.moves(proj)[key] = {**longmove.copy_plan(move), "copiedFrom": src}
                     return self.send_json({"choom": details(proj)})
@@ -904,7 +913,13 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "plangap":
                 # From her render list: a move she asked for in clothes it wasn't rendered in, planned
                 # there with the wording of the clip she has (her own moves, her sisters', the library).
-                gap = gap_clip(proj, str(data.get("move", "")), str(data.get("outfit", "")))
+                word, outfit = str(data.get("move", "")), str(data.get("outfit", ""))
+                if word.startswith("long") and word[4:] in longmove.moves(proj):  # a long move is planned piece by piece
+                    move = longmove.moves(proj)[word[4:]]
+                    under = (longmove.SKY_NAMES.get(outfit, outfit) if longmove.at_place(move) else (outfit or "her usual clothes"))
+                    return self.fail(f"\"{move['name']}\" is a long move: plan its pieces under Plan & render > Long moves, "
+                                     f"{'under' if longmove.at_place(move) else 'in'} {under}")
+                gap = gap_clip(proj, word, outfit)
                 if not gap:
                     return self.fail("she has no kept clip of that move to make it from")
                 new, look = gap

@@ -826,11 +826,32 @@ def glass_answer(request, shown=None):
         title, about = closet.move_name(word, None, table), closet.move_about(word, table)
         secs = max(length.get(s, 0) for s in songs[word])
         return f"{title} ({int(secs // 60)}:{int(secs % 60):02d})" + (f": {about}" if about else "")
+    worlds = worn.get("worlds") or {}
+
+    def long_at(sources):
+        """(spot, world, {sky or "": source}) for a long move at a spot of one of her places (Aloy's porch
+        steps, Dec 29), made under each sky like a full-body one in each outfit; (None, None, {}) for one
+        from her full body."""
+        at, spot = {}, None
+        for c in alive.get("clips", []):
+            if c.get("source") in sources:
+                base, _, sky = (c.get("from") or "").partition("@")
+                if base not in closet.FRAMES:
+                    spot, at[sky] = base, c["source"]
+        world = next((w for w, ss in worlds.items() if spot in ss), spot) if spot else None
+        return spot, world, at
+
+    def skies(at):
+        return [("at dusk" if not k else closet.SKY_WORDS.get(k, k)) for k in sorted(at, key=lambda k: (k != "", k))]
+
     def long_line(word):
         name, about = closet.move_name(word, None, table), closet.move_about(word, table)
         secs = max(length.get(s, 0) for s in longs[word])
-        return f"{name} ({int(secs // 60)}:{int(secs % 60):02d})" + (f": {about}" if about else "")
-    long_note = ("A long move runs a few minutes, from your full body and back. You're quiet through it: it starts once "
+        spot, world, at = long_at(longs[word])
+        where = f" (at your {world}, made {', '.join(skies(at))})" if spot else ""
+        return f"{name} ({int(secs // 60)}:{int(secs % 60):02d}){where}" + (f": {about}" if about else "")
+    long_note = ("A long move runs a few minutes, from your full body and back, or at one of your places from a spot there "
+                 "and back to it (you're taken there first, and you stay there after). You're quiet through it: it starts once "
                  "you've finished what you're saying and nobody is talking, and if you or Donny speaks it stops and you're "
                  "back where you were. Ask with glass_move and its name.")
     label = closet.labels(outfits, worn.get("usual", ""))
@@ -869,7 +890,9 @@ def glass_answer(request, shown=None):
                         "This only looks; nothing has changed."}
     if op == "closet" and what and longs and closet.match_move(what, longs, None, table):
         word = closet.match_move(what, longs, None, table)[0][0]
-        return {"ok": True, "long_move": long_line(word), "rendered_in": [your(o) for o in rendered(longs[word])],
+        spot, world, at = long_at(longs[word])
+        made = {"made_at_your_" + world: skies(at)} if spot else {"rendered_in": [your(o) for o in rendered(longs[word])]}
+        return {"ok": True, "long_move": long_line(word), **made,
                 "note": long_note + " This only looks; nothing has changed."}
     if op == "closet" and what:
         # One move, looked at closely: what it is, and the clothes it has been rendered in.
@@ -1006,6 +1029,23 @@ def glass_answer(request, shown=None):
             secs = max(length.get(s, 0) for s in sources)
             has = rendered(sources)
             now = wearing_now(choom)
+            spot, world, at = long_at(sources)
+            if spot:
+                # At a place: she wears the place's clothes there, and it plays under the sky it's made for.
+                sky = (latest.get("status") or {}).get("sky")  # the page's sky now (living.js skyNow), "dusk" for its own pictures
+                sky = "" if sky == "dusk" else sky
+                if sky is not None and sky not in at:
+                    said = closet.SKY_WORDS.get(sky, "at dusk" if not sky else sky)
+                    closet.add_wish(PORTRAITS, cid, "move", f"{name}, rendered at your {world} {said}", render={"move": word, "outfit": sky})
+                    return {"ok": True, "done": False,
+                            "message": f"\"{name}\" is a long move at your {world}, made so far {', '.join(skies(at))}; the sky there is "
+                                       f"{said.removeprefix('on ').removeprefix('at ').removeprefix('in ')} now, so it won't play right now. "
+                                       f"It's on Donny's render list for that sky. Until then, ask again when the sky matches."}
+                show({"type": "glass", "choom": cid, "move": sorted(sources), "name": word, "long": True})
+                return {"ok": True, "done": True, "long_move": name,
+                        "message": f"On the glass you go to your {world} and {name} ({int(secs // 60)}:{int(secs % 60):02d}) once it's "
+                                   f"quiet: it waits for your whole reply to end and for nobody to be talking, so keep it short if you want "
+                                   f"it soon. You're quiet through it, and if you or Donny speaks it stops. Afterwards you're still at your {world}."}
             if now is not None and now not in has:
                 if now in outfits or now == "":
                     closet.add_wish(PORTRAITS, cid, "move", f"{name}, rendered for {your(now)}", render={"move": word, "outfit": now})
