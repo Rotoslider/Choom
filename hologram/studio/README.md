@@ -363,7 +363,8 @@ Long moves**.
    re-roll a piece later, the pieces after it say **stale** and want a re-roll too. Pieces render on H3
    unless you switch them.
 5. When every piece is kept, **Join** makes the move one clip (`<choom>_long_<name>`, kept, with its sheet in
-   Review). Tick **on the glass** and build her.
+   Review). Tick **on the glass** and build her. Only the joined move goes on the glass: its pieces stay in
+   Review and are never offered in On the glass (the Studio refuses to place one, Dec 30).
 
 On the glass she asks for it with glass_move and its name. It waits for real quiet (her whole reply
 over, nobody talking), plays at its own speed and she's silent through it; if she speaks, a message
@@ -882,6 +883,11 @@ The glass answers from what's built:
   planned). An empty square is a pair never rendered; click it and that move is planned in those
   clothes from the clip she has. Rows are sorted by how many of her clothes have the move, so the ones
   that suit any clothes and are nearly complete sit at the top, and one-outfit moves at the bottom.
+  **Take off** at the end of a row takes that move off her glass in every set of clothes at
+  once (only hers; her sisters keep theirs), for a move she shouldn't do any more (Aloy's tai chi, Dec
+  30). The clips stay kept: **Put back** in the same place, or one at a time in On the glass. Build to
+  make either so. Once a move is off her glass, **Drop** beside Put back drops its kept clips, so they
+  leave On the glass and can't go back on by accident (Review > Dropped can still keep one again).
 - **Her render list.** A move she asked for in clothes it isn't rendered in is noted with her wishes as
   "her render list", with how often she asked. **Plan it** plans that move in those clothes from the
   clip she has (her own moves, her sisters', or the library), and it leaves the list by itself once it

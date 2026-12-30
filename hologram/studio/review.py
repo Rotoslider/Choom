@@ -22,7 +22,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import CLIPS, SHEETS  # noqa: E402
-from project import Project, editing  # noqa: E402
+from project import Project, editing, settled  # noqa: E402
 
 W, H = 104, 138          # analysis size (the clip is 832x1104)
 BG = 0.045               # darker than this is empty black glass (make_depth.BG_LUMA)
@@ -108,7 +108,7 @@ def sheet(src, out, count=8, w=208, h=276):
 def check(cid, names, force=False):
     """Sheets and checks for clips, saved to her project every 20 clips (a long run that gets stopped
     keeps what it did)."""
-    proj = Project.load(cid)
+    proj = settled(cid)  # after the edit that queued this review has been saved
     results, pending = {}, {}
 
     def save():

@@ -498,7 +498,12 @@ gentle and natural, nothing she holds unless it says so. Never more than 10 piec
 DRAFT_PLACE = """
 THIS MOVE IS AT A PLACE, not on black: she starts and ends as her look there shows her: {start}.
 The camera never moves and the place stays still. Her "look" is that: the first piece starts from it, the last piece
-ends back in it (the same spot and pose), so she never leaves at the end. Write what she does there, at that spot."""
+ends back in it (the same spot and pose). She is ALREADY in that pose when it starts and is in it again at the end:
+never have her sit down, stand up, get up, arrive, walk in, walk away, go inside or leave, even if the description
+says so (Dec 29: "sits on the top step ... gets back up" was drafted as sitting down and standing up, and a piece
+that ends standing can't end on a picture of her sitting). Write only what she does while she's there, in that pose
+or small changes of it (leaning forward, elbows on her knees, a turn of her head), and let the last piece settle her
+back exactly as she began."""
 
 
 def draft(description, mode="free", seconds_total=None, start=None):

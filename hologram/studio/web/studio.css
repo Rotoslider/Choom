@@ -202,6 +202,11 @@ button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-
 .changes-table td.self { border-radius: 5px; background: repeating-linear-gradient(135deg, transparent 0 4px, var(--line) 4px 5px); }
 .changes-table td.count { width: auto; padding: 0 0 0 6px; text-align: left; color: var(--faint); font-variant-numeric: tabular-nums; }
 .changes-table td.count.in { padding: 0; text-align: center; }
+/* Her moves by outfit: Take off / Put back at the end of a row, one line, no taller than a square */
+.changes-table td.act { width: auto; padding: 0 0 0 8px; text-align: left; white-space: nowrap; }
+.changes-table button.row-act { padding: 0 8px; height: 20px; font-size: 11px; line-height: 18px; white-space: nowrap; opacity: .35; }
+.changes-table tr:hover button.row-act, .changes-table button.row-act:focus-visible { opacity: 1; }
+.changes-table button.row-act + button.row-act { margin-left: 4px; }
 .chg-cell {
   display: inline-block; width: 22px; height: 22px; padding: 0; vertical-align: middle; border-radius: 5px; cursor: pointer;
   border: 1px solid var(--line-2); background: var(--panel-2); color: #07080b; font: 600 11px/20px var(--sans); font-variant-numeric: tabular-nums;

@@ -334,6 +334,8 @@ class Project:
         if on:
             if self.clips[name]["status"] != "kept":
                 raise ValueError(f"{name} isn't kept yet")
+            if self.clips[name].get("longPiece"):  # a piece goes on only inside its joined long move
+                raise ValueError(f"{name} is a piece of a long move: the joined move goes on the glass, not its pieces")
             if name not in self.sequence:
                 self.sequence.append(name)
         elif name in self.sequence and name != self.sequence[0]:
@@ -551,6 +553,17 @@ def editing(cid):
         proj = Project.load(cid)
         yield proj
         proj.save()
+
+
+def settled(cid):
+    """Her project as saved once any edit under way has finished. A job queued inside an edit (the page
+    joins a long move, or brings a take back, and queues its review before its edit is saved) would
+    otherwise read the project from before it: Dec 29 2026, Aloy's porch-steps move was joined and its
+    review never found it, so it had no sheet (a black tile in On the glass)."""
+    PROJECTS.mkdir(parents=True, exist_ok=True)
+    with open(PROJECTS / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        return Project.load(cid)
 
 
 def all_seeds():

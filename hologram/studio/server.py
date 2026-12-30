@@ -638,6 +638,9 @@ class Handler(BaseHTTPRequestHandler):
                 bad = [n for n in seq if proj.clips.get(n, {}).get("status") != "kept"]
                 if bad:
                     return self.fail(f"{bad[0]} isn't kept")
+                pieces = [n for n in seq if proj.clips[n].get("longPiece") and n not in proj.sequence]
+                if pieces:
+                    return self.fail(f"{pieces[0]} is a piece of a long move: the joined move goes on the glass, not its pieces")
                 proj.data["sequence"] = list(dict.fromkeys(seq))
             elif action == "reroll":  # on the model asked for, else the Studio's default
                 model = data.get("model") or None

@@ -29,6 +29,7 @@ const api = async (path, body) => {
   }
 };
 const clipUrl = (n) => `/media/clip/${encodeURIComponent(n)}.mp4`;
+const isPiece = (n) => !!state.choom.clips[n]?.longPiece;  // a piece of a long move (only its joined move goes on the glass)
 const sheetUrl = (n, v) => `/media/sheet/${encodeURIComponent(n)}.jpg?v=${v || 0}`;
 const pictureUrl = (f) => `/media/picture/${encodeURIComponent(f)}`;
 const short = (cid, n) => n.replace(`${cid}_`, '');
@@ -449,7 +450,8 @@ function renderGlass() {
   const looks = lookOrder(c.looks);
   $('#glassLooks').replaceChildren(songsBlock() || '', ...looks.map((look) => {
     const on = c.sequence.filter((n) => c.clips[n]?.from === look);
-    const off = Object.keys(c.clips).filter((n) => c.clips[n].from === look && c.clips[n].status === 'kept' && !c.sequence.includes(n)).sort();
+    // A long move's pieces are kept in Review only to be joined; the joined move goes on the glass, not them.
+    const off = Object.keys(c.clips).filter((n) => c.clips[n].from === look && c.clips[n].status === 'kept' && !c.sequence.includes(n) && !isPiece(n)).sort();
     const s = c.stats[look] || { onGlass: 0, quiet: 0, minutes: 0 };
     const pic = c.looks[look].picture;
     const allOn = off.length ? el('button', {
@@ -848,7 +850,7 @@ async function placeAll(look) {
   // Its own clips and the change back out start in the look; the change into it starts in another one
   // (main → main@sunset) and went unplaced until 2026-11-19, so a new look came on with a cut, not its clip.
   const off = Object.keys(c.clips).filter((n) => (c.clips[n].from === look || c.clips[n].to === look)
-    && c.clips[n].status === 'kept' && !c.sequence.includes(n));
+    && c.clips[n].status === 'kept' && !c.sequence.includes(n) && !isPiece(n));
   state.choom = (await api(`/api/choom/${state.cid}/place`, { names: off, on: true })).choom;
   toast(`${off.length} clips of ${look} added; build to put them on the glass`);
   render();
@@ -1080,7 +1082,7 @@ function renderMoves() {
     render();
   });
   const head = el('tr', {}, el('th', { className: 'corner' }, 'move ↓   clothes →'),
-    ...outfits.map((o) => el('th', { className: 'to', tip: o || 'her usual clothes' }, el('span', {}, o || 'usual'))), el('th', {}));
+    ...outfits.map((o) => el('th', { className: 'to', tip: o || 'her usual clothes' }, el('span', {}, o || 'usual'))), el('th', {}), el('th', {}));
   const rows = words.map((w) => el('tr', {}, el('th', { className: 'from', tip: `${w}${c.moveNames?.[w]?.about ? `: ${c.moveNames[w].about}` : ''}` }, nameOfMove(w)),
     ...outfits.map((o) => {
       const names = grid[w][o] || [], s = names.length ? bestChange(names) : 'none';
@@ -1090,12 +1092,51 @@ function renderMoves() {
       return el('td', {}, el('button', { type: 'button', className: `chg-cell s-${s}`, tip, ariaLabel: tip.replace(/\n/g, '. '),
         onclick: names.length && s !== 'dropped' ? null : plan(w, o) }, live(names).length > 1 ? String(live(names).length) : ''));
     }),
-    el('td', { className: 'count', tip: 'sets of clothes she can do it in' }, `${outfits.filter((o) => live(grid[w][o]).length).length}/${outfits.length}`)));
+    el('td', { className: 'count', tip: 'sets of clothes she can do it in' }, `${outfits.filter((o) => live(grid[w][o]).length).length}/${outfits.length}`),
+    el('td', { className: 'act' }, moveOnOff(w, Object.values(grid[w]).flat(), nameOfMove(w)))));
   const legend = el('div', { className: 'chg-legend' }, ...['on', 'placed', 'kept', 'review', 'planned', 'dropped', 'none'].map((s) => el('span', {},
     el('span', { className: `chg-cell s-${s}` }), s === 'none' ? 'not rendered in these clothes' : s === 'planned' ? 'planned or queued' : CHANGE_STATES[s])));
   box.replaceChildren(legend, el('div', { className: 'chg-scroll' }, el('table', { className: 'changes-table' }, el('thead', {}, head), el('tbody', {}, ...rows))));
 }
 $('#movesMade').addEventListener('toggle', () => renderMoves());
+// One move off her glass in every set of clothes at once, or back on (Donny, Dec 30 2026: "for Aloy only I
+// wanted to remove do some tai chi", and its clips sat in a different look for each outfit). Only this
+// Choom's clips; they stay kept, so On the glass can put any back; a build makes it so.
+function moveOnOff(word, names, title) {
+  const c = state.choom;
+  const main = c.sequence[0];
+  const on = names.filter((n) => c.sequence.includes(n) && n !== main);
+  const back = names.filter((n) => c.clips[n]?.status === 'kept' && !c.sequence.includes(n) && !isPiece(n));
+  if (on.length) {
+    return el('button', { type: 'button', className: 'ghost row-act', tip: `Take “${title}” off ${c.name}'s glass: ${on.length} clip${on.length > 1 ? 's' : ''} in every set of clothes (${on.map((n) => short(c.id, n)).join(', ')}). They stay kept, so you can put them back; build to make it so`,
+      onclick: attempt(async () => {
+        if (!confirm(`Take “${title}” off ${c.name}'s glass? ${on.length} clip${on.length > 1 ? 's' : ''}, in every set of clothes. Her sisters keep theirs. The clips stay kept (put them back here or in On the glass); build to make it so.`)) return;
+        state.choom = (await api(`/api/choom/${state.cid}/place`, { names: on, on: false })).choom;
+        toast(`“${title}” off ${c.name}'s glass (${on.length} clip${on.length > 1 ? 's' : ''}); build to make it so`);
+        render();
+      }) }, 'Take off');
+  }
+  if (back.length) {
+    const list = `${back.length} kept clip${back.length > 1 ? 's' : ''} (${back.map((n) => short(c.id, n)).join(', ')})`;
+    return el('span', {},
+      el('button', { type: 'button', className: 'ghost row-act', tip: `Put “${title}” back on ${c.name}'s glass: ${list}; build to make it so`,
+        onclick: attempt(async () => {
+          state.choom = (await api(`/api/choom/${state.cid}/place`, { names: back, on: true })).choom;
+          toast(`“${title}” back on ${c.name}'s glass (${back.length} clip${back.length > 1 ? 's' : ''}); build to make it so`);
+          render();
+        }) }, 'Put back'),
+      // Off her glass for good (Donny, Dec 30: so he doesn't put Aloy's tai chi back by accident): dropped clips
+      // leave On the glass and Put back; Review > Dropped can still Keep one again.
+      el('button', { type: 'button', className: 'ghost row-act', tip: `Drop “${title}” for ${c.name}: ${list} become dropped, so they leave On the glass and can't go back on by accident. Her sisters keep theirs. Review > Dropped can keep one again`,
+        onclick: attempt(async () => {
+          if (!confirm(`Drop “${title}” for ${c.name}? ${list} become dropped: off On the glass, and Put back is gone. Her sisters keep theirs. You can still keep one again in Review (Dropped).`)) return;
+          state.choom = (await api(`/api/choom/${state.cid}/status`, { names: back, status: 'dropped' })).choom;
+          toast(`“${title}” dropped for ${c.name} (${back.length} clip${back.length > 1 ? 's' : ''}); Review > Dropped can keep one again`);
+          render();
+        }) }, 'Drop'));
+  }
+  return null;
+}
 
 // What her moves are called (the Chooms' closet): each clip word with its name and a line about it.
 function renderMoveNames() {
