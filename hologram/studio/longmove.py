@@ -79,8 +79,58 @@ def place_spots(proj):
             if "@" not in k and v.get("world") and v.get("picture") and v.get("plate")}
 
 
+NAME_MAX = 70
+
+
+def clean_name(name):
+    """What she asks for, checked: a short phrase without quotes around it (Dec 29: Donny pasted Aloy's whole
+    wish there, "a long one, a few minutes: sitting on the porch steps with my elbows ...")."""
+    name = (name or "").strip().strip("\"'\u201c\u201d\u2018\u2019").strip()
+    if not name:
+        raise ValueError("say what she asks for: a short phrase, like sit on the porch steps a while")
+    if len(name) > NAME_MAX:
+        raise ValueError(f"what she asks for is a short phrase (at most {NAME_MAX} letters, this is {len(name)}): "
+                         f"put the rest in What happens")
+    return name
+
+
+def rename(proj, key, name, about=None):
+    """A new name (what she asks for) and line about it; her closet's name for it too, once it's joined."""
+    move = moves(proj)[key]
+    move["name"] = clean_name(name)
+    if about is not None:
+        move["about"] = about.strip()
+    table = move_names()
+    if f"long{key}" in table:
+        table[f"long{key}"] = {**table[f"long{key}"], "name": move["name"], **({"about": move["about"]} if move.get("about") else {})}
+        part = MOVE_NAMES_FILE.with_suffix(".part")
+        part.write_text(json.dumps(table, indent=1, ensure_ascii=False) + "\n")
+        part.replace(MOVE_NAMES_FILE)
+    return move
+
+
+def remove(proj, key):
+    """Forget a long move: its planned pieces go with it; rendered or kept ones stay as clips (Review shows
+    them). Not while it's on the glass or a piece is rendering. Returns lines for the page."""
+    move = moves(proj)[key]
+    clips = {n: c for n, c in proj.clips.items() if c.get("longMove") == key}
+    if any(c["status"] == "queued" for c in clips.values()):
+        raise ValueError("a piece of it is rendering: let it finish (or cancel it) first")
+    on = [j["clip"] for j in move.get("joined", {}).values() if j["clip"] in proj.sequence]
+    if on:
+        raise ValueError("it's on the glass: untick on the glass and build her first, then remove it")
+    planned = [n for n, c in clips.items() if c["status"] == "planned"]
+    for n in planned:
+        proj.unplan(n)
+    kept = [n for n in clips if n not in planned]
+    del moves(proj)[key]
+    return [f"{move['name']}: removed" + (f", with {len(planned)} planned piece{'s' * (len(planned) != 1)}" if planned else "")
+            + (f"; {len(kept)} rendered clip{'s' * (len(kept) != 1)} stay in Review" if kept else "")]
+
+
 def create(proj, key, name, about="", look="full"):
     """A new long move. key: a short word for its file names ("sit"); name: how she asks for it."""
+    name = clean_name(name)
     if not KEY.fullmatch(key or ""):
         raise ValueError("the move's key is a short lowercase word (letters and digits), like sit")
     if key in moves(proj):

@@ -723,9 +723,10 @@ class Handler(BaseHTTPRequestHandler):
                         jobs.add("review", {"choom": cid, "clips": [name]})  # its sheet and checks, like a render's
                         return self.send_json({"results": [(name, "joined")], "choom": details(proj)})
                     elif op == "remove":
-                        if any(c.get("longMove") == key and c["status"] in ("queued",) for c in proj.clips.values()):
-                            return self.fail("a piece of it is rendering")
-                        del longmove.moves(proj)[key]
+                        said = longmove.remove(proj, key)
+                        return self.send_json({"said": said, "choom": details(proj)})
+                    elif op == "rename":  # what she asks for and what it is, in a line
+                        longmove.rename(proj, key, data.get("name", ""), data.get("about"))
                     elif op != "create":
                         return self.fail(f"unknown long move op {op}")
                 except ValueError as e:

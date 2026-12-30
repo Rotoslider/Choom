@@ -1037,7 +1037,8 @@ function renderWishes() {
         : w.kind === 'wear'
         ? el('button', { type: 'button', className: 'ghost', onclick: () => wishOutfit(w), tip: wishPlace(w) ? `Start clothes for her ${wishPlace(w)} (worn only there) with this as what she wears` : 'Start a new outfit with this as what she wears' },
           wishPlace(w) ? `Clothes for ${wishPlace(w)}` : 'New outfit')
-        : el('button', { type: 'button', className: 'ghost', onclick: () => wishMove(w), tip: 'Write it as your own clip: a move that ends where it began (sitting down or leaving need new poses, not yet)' }, 'Write it'),
+        : [el('button', { type: 'button', className: LONG_WISH.test(w.what) ? 'ghost' : 'ghost', onclick: () => wishMove(w), tip: 'Write it as your own clip (Write your own clip): an ordinary move of up to 15 seconds that ends where it began' }, 'Write it'),
+           el('button', { type: 'button', className: LONG_WISH.test(w.what) ? 'ghost long-wish' : 'ghost', onclick: () => wishLong(w), tip: 'Make it a long move (Long moves): a few minutes, in pieces' }, LONG_WISH.test(w.what) ? 'Make it a long move' : 'Long move')],
       // A song wish is made once the song is on the glass; before that "Made it" would cost it the night's song.
       w.kind === 'song' && w.song && !(c.clips[`${state.cid}_song_${w.song}`]?.moods || []).includes('song') ? null
         : el('button', { type: 'button', className: 'ghost', onclick: settle(w, true), tip: 'It\'s made: off her list, onto the list of wishes that came true' }, 'Made it'),
@@ -1152,6 +1153,27 @@ function wishWords(what) {
   const looks = Object.keys(state.choom.looks);
   const look = looks.find((l) => !l.includes('@') && !['main', 'relaxed', 'full', 'asleep', 'gone'].includes(l) && new RegExp(`\\b${l}\\b`, 'i').test(named + title));
   return { title, text: asHer(text), key, look };
+}
+// A wish for a long move ("sit on the porch steps a while — a long one, a few minutes: ..."): its name
+// and what happens go into the New long move form (Write it fills Write your own clip, for ordinary moves).
+const LONG_WISH = /\blong (one|move)\b|\bfew minutes\b|\bminutes?\b|\ba while\b/i;
+function wishLong(w) {
+  const text = w.what.trim().replace(/^["\u201c]+|["\u201d]+$/g, '');
+  const cut = text.search(/\s[\u2014\u2013]\s|\s-\s|:\s/);
+  const name = (cut > 0 ? text.slice(0, cut) : text).replace(/[,;].*$/, '').trim().slice(0, 70);
+  const rest = (cut > 0 ? text.slice(cut).replace(/^\s*[\u2014\u2013:-]\s*/, '') : '')
+    .replace(/^(a )?long (one|move)\b[^:]*:\s*/i, '').replace(/^(about )?a few minutes[^:]*:\s*/i, '').trim();
+  const words = name.toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter((x) => x && !['a', 'an', 'the', 'my', 'on', 'in', 'at', 'to', 'of', 'while', 'for', 'some'].includes(x));
+  const spot = Object.keys(state.choom.longSpots || {}).find((l) => new RegExp(`\\b${l}\\b`, 'i').test(name));
+  $('#longMoves').open = true;
+  $('#longKey').value = (words[0] || 'long') + (spot && words[0] !== spot ? spot : words[1] || '').slice(0, 12);
+  $('#longName').value = name;
+  $('#longAbout').value = '';
+  $('#longWhat').value = asHer(rest || name);
+  if (spot) $('#longLook').value = spot;
+  $('#longKey').scrollIntoView({ block: 'center' });
+  $('#longKey').focus();
+  toast('Her wish is in A new long move: check the fields, then Make the long move');
 }
 function wishMove(w) {
   const { text, key, look } = wishWords(w.what);
@@ -2658,6 +2680,23 @@ function longCard(key, m, fulls) {
   }
   const sisters = state.chooms.map((x) => x.id || x).filter((x) => x !== cid);
   const copyTo = el('select', {}, ...sisters.map((x) => el('option', { value: x }, x)));
+  // What she asks for and the line about it, changed in place (the short name stays: it's in the clips' names).
+  function nameRow() {
+    const nameIn = el('input', { value: m.name, maxLength: 70 });
+    const aboutIn = el('input', { value: m.about || '', placeholder: 'what it is, in a line (her closet shows it)' });
+    return el('div', { className: 'long-edit' },
+      el('label', { className: 'field' }, 'What she asks for', nameIn),
+      el('label', { className: 'field' }, 'What it is, in a line', aboutIn),
+      el('button', { type: 'button', onclick: () => send({ op: 'rename', name: nameIn.value, about: aboutIn.value }, 'name saved')() }, 'Save the name'));
+  }
+  const removeButton = el('button', { type: 'button', className: 'long-remove', tip: 'Its planned pieces go with it; rendered clips stay in Review', onclick: attempt(async () => {
+    if (!confirm(`Remove the long move "${m.name}"? Its planned pieces go with it; any rendered clips stay in Review.`)) return;
+    const r = await api(`/api/choom/${cid}/long`, { key, op: 'remove' });
+    state.choom = r.choom;
+    if (state.longOpen === openKey) state.longOpen = null;
+    toast((r.said || ['removed']).join('; '));
+    render();
+  }) }, 'Remove this long move');
   const copyRow = el('div', { className: 'long-row long-copy' }, 'Copy it to', copyTo, el('button', { type: 'button', tip: 'Her plan, poses and pieces; her own pictures are made from her look', onclick: attempt(async () => {
     await api('/api/longcopy', { from: cid, key, to: copyTo.value }); toast(`${m.name}: copied to ${copyTo.value}; plan its pieces in her Long moves`);
   }) }, 'Copy'));
@@ -2672,7 +2711,7 @@ function longCard(key, m, fulls) {
   return el('details', { className: 'long-move', open: state.longOpen === openKey,
                          ontoggle: (e) => { if (e.target.open) state.longOpen = openKey; else if (state.longOpen === openKey) state.longOpen = null; } },
     el('summary', { className: 'long-head' }, el('h4', {}, m.name), el('span', { className: 'muted' }, `${key} · ${where} · ${how}`)),
-    m.about ? el('p', { className: 'hint' }, m.about) : null,
+    nameRow(),
     el('div', { className: 'long-row' }, el('label', {}, place ? 'Under' : 'In', el('select', { onchange: (e) => { state.longOutfit[`${cid}/${key}`] = e.target.value; render(); } },
       ...outfits.map((o) => el('option', { value: o, selected: o === outfit }, outfitWord(o))))),
       el('span', { className: 'muted' }, place ? `at her ${m.world}: each sky has its own pieces and pose pictures; on the glass it plays under the sky it's made for` : 'each set of clothes has its own pieces and pose pictures')),
@@ -2690,7 +2729,7 @@ function longCard(key, m, fulls) {
           state.choom = (await api(`/api/choom/${cid}/place`, { names: [joinedName], on: e.target.checked })).choom;
           toast(e.target.checked ? 'on the glass after her next build' : 'off the glass after her next build'); render();
         }) }), 'on the glass'))) : null,
-    copyRow);
+    el('div', { className: 'long-row long-foot' }, copyRow, removeButton));
 }
 $('#longCreate').addEventListener('click', attempt(async () => {
   const key = $('#longKey').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');

@@ -499,3 +499,8 @@ details.long-move > summary::-webkit-details-marker { display: none; }
 details.long-move > summary::before { content: '\25B8'; color: var(--muted); margin-right: 6px; }
 details.long-move[open] > summary::before { content: '\25BE'; }
 details.long-move:not([open]) { gap: 0; }
+.long-edit { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 8px 10px; align-items: end; }
+.long-foot { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 6px; }
+.long-foot .long-copy { border-top: 0; padding-top: 0; }
+.long-move button.long-remove { border-color: color-mix(in srgb, var(--bad) 55%, var(--line-2)); color: var(--bad); background: none; }
+.wish button.long-wish { border-color: var(--tint); color: var(--tint); }
