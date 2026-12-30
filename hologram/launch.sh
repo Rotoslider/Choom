@@ -40,6 +40,7 @@ stop_all() {
   pkill -f -- "$DIR/tower_eyes.py" || true
   pkill -f -- "$DIR/tools/layout.py --watch" || true
   pkill -f -- "$DIR/tools/touch_guard.py" || true
+  pkill -f -- "$DIR/tools/pointer_fence.py" || true
   pkill -f -- "pw-record --rate (16000|48000) --channels 1 --format s16 -" || true  # its recorder
   # Hand the voice back to the browsers right away instead of waiting for the heartbeat to lapse.
   curl -s -m 3 -X POST -H 'Content-Type: application/json' -d '{"voice":false}' \
@@ -93,6 +94,11 @@ stop_all
 # Keeps the monitors in place for as long as the glass is up (see tools/layout.py).
 if [[ "${HOLOGRAM_LAYOUT:-1}" != 0 ]]; then
   setsid nohup python3 "$DIR/tools/layout.py" --watch >> "$(logto layout.log)" 2>&1 < /dev/null &
+fi
+# Keeps the mouse off the glass, right of the desk monitors: the glass hides the pointer, and a click there
+# took the keyboard from his browser (Dec 29 2026; see tools/pointer_fence.py). On trial until Dec 30: it works.
+if [[ "${HOLOGRAM_FENCE:-1}" != 0 ]]; then
+  setsid nohup python3 "$DIR/tools/pointer_fence.py" >> "$(logto fence.log)" 2>&1 < /dev/null &
 fi
 # tools/touch_guard.py watched the kitchen screen's touch (Dec 24-29 2026). Since Dec 30 that screen and its
 # touch are on their own Raspberry Pi, so it isn't started any more (stop_all still stops an old one).
