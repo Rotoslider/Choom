@@ -31,7 +31,8 @@ WANTED = [
     {"what": "left monitor", "name": "S34C65xT", "primary": True},
     {"what": "right monitor", "name": "S34C65xU"},
     {"what": "Portrait", "name": "LKG-P", "mode": (1536, 2048)},
-    {"what": "kitchen screen", "name": "RTK FHD HDR", "mode": (2560, 720), "rotate": "left"},
+    # The kitchen screen ("RTK FHD HDR", 2560 x 720, turned left) was fourth until Dec 30 2026; it now runs
+    # on its own Raspberry Pi (server.py, "The kitchen door"), so the RTX's fourth output is free.
 ]
 
 HEAD = re.compile(

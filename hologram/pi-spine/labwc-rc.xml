@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <!-- The Tower Spine touch (wch.cn TouchScreen, 27c0:0859): on the screen, turned to match it standing
+       upright (kanshi transform 90). If the screen is turned the other way (transform 270), the matrix
+       becomes 0 1 0 -1 0 1. -->
+  <touch deviceName="" mapToOutput="HDMI-A-1" mouseEmulation="no"/>
+  <libinput>
+    <device category="touch">
+      <calibrationMatrix>0 -1 1 1 0 0</calibrationMatrix>
+    </device>
+  </libinput>
+</openbox_config>

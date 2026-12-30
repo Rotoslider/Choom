@@ -1,0 +1,5 @@
+# Runs after the system autostart (/etc/xdg/labwc/autostart: desktop, panel, kanshi).
+# The Tower Spine kiosk, and the screen switched off while the page is dark (see ~/spine/README.md).
+/home/mypie4/spine/kiosk.sh &
+/home/mypie4/spine/blank.py &
+/home/mypie4/spine/touch_log.py &

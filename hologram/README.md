@@ -185,8 +185,9 @@ The clips themselves are made with Wan2GP and Forge Neo (Pinokio installs), as t
 ## Kitchen screen
 
 The back of the tower faces the kitchen, so it has a screen of its own: `kitchen.html` on a 2560 × 720
-touch bar turned upright, in a kiosk window `launch.sh` opens whenever a screen of that size is
-connected (`HOLOGRAM_KITCHEN=0` leaves it closed). Buttons along its bottom edge switch scenes:
+touch bar turned upright. Since December 30 2026 the screen hangs off its own Raspberry Pi 4 (mypie4,
+192.168.1.68, on Wi-Fi), not the NUC (see "On its own Pi" below). Buttons along its bottom edge switch
+scenes:
 
 - **Core:** the tower cut open, seen from the kitchen. Air rises from the bottom fan at the fan
   controller's speed and warms from blue to amber between its two sensors, the GPU glows with its power
@@ -204,8 +205,41 @@ connected (`HOLOGRAM_KITCHEN=0` leaves it closed). Buttons along its bottom edge
 It lights when the room sensor's kitchen zone has seen you for 3 seconds (10 at night, because moving
 in bed throws short ghost readings there), and goes dark five minutes after you leave or last touch it
 (at night, 20 seconds after you leave or a minute after a touch). The Chooms never light it. While dark it draws nothing, and lit, Core redraws at
-most 20 times a second. GNOME blanks every screen together, so while the desk screens are dark it is
-too; a screen of its own would need its own small computer.
+most 20 times a second. Since December 30 2026 the Pi also switches the screen itself off while the page
+is dark and on again when it lights (Pi `~/spine/blank.py`, log `~/spine/blank.log`), so the radar is what
+wakes it. If the page stops reporting or the NUC doesn't answer, the screen is left on.
+
+### On its own Pi
+
+On the NUC the panel's touch controller made up touches after the screens woke and held the desk's
+mouse, and it was one more screen to put back after every wake. So it moved to a Pi 4:
+
+- **Hook-up:** the Pi's micro-HDMI nearest its USB-C power (HDMI0) to the screen's mini-HDMI; the
+  screen's **outside** USB-C (the only one that carries touch) to a **black (USB 2) port** on the Pi (a blue
+  USB 3 port fails with "Cannot enable. Maybe the USB cable is bad?"); the screen's **center** USB-C to its
+  own wall adapter. The screen cuts its touch's power while it's off; the touch is back about 3 s after a
+  wake. The Pi's `blank.py` switches the USB port off and on if the touch stays missing with the screen on,
+  and `touch_log.py` writes every touch to `~/spine/touch.log`.
+- **On the Pi:** `~/spine/kiosk.sh`, started by `~/.config/labwc/autostart`, waits for the NUC and keeps
+  Chromium full screen on `http://192.168.1.23:8768/kitchen.html` (log `~/spine/kiosk.log`). kanshi turns
+  the screen upright (transform 90), labwc's `rc.xml` turns the touch to match. `~/spine/README.md` has
+  the details, how to restart it, and what was on that Pi before; copies of the Pi's files are in
+  `pi-spine/` here, with where each one goes.
+- **The kitchen door (server.py):** a second listener on the NUC's own address, port 8768, that answers
+  only the Pi and only what the page uses: its own files, a short `/status` (who's on the glass and her
+  mood, the weather, bed and kitchen presence), `/kitchen-state`, the girls' pictures, the lights and
+  speaker, the timer chime and "Bring her to the Glass" (`/control` with just a Choom's name). Everything
+  else stays on 127.0.0.1. Set in `kitchen.json`: `"screen": {"pi": "raspberrypi.local", "listen":
+  "192.168.1.23", "port": 8768}`; without it there's no door. "pi" is the Pi's name on the network,
+  `raspberrypi.local` (the Starlink router can't reserve addresses), looked up every minute and again
+  right after a refused caller. With each `/status` the page adds `?lit=0/1`; `/kitchen-screen` hands
+  that to the Pi's `blank.py`.
+- **Timer chimes** now come from the NUC (`/kitchen-chime`, the same three notes, made once into
+  `.kitchen-cache/chime.wav` and played with `pw-play`), since the Pi has no speaker.
+- On the NUC, `launch.sh` no longer opens a kitchen kiosk or starts `tools/touch_guard.py`, and
+  `tools/layout.py` lines up three monitors. The RTX's fourth output is free again.
+
+The next three paragraphs are history, from when it ran on the NUC (Dec 24-29 2026).
 
 On X11 a finger on any touch screen also drives the desk's one mouse pointer, so a touch that never
 lifts holds the mouse: on December 24 2026 the panel reported a touch at its bottom edge for eight
@@ -231,7 +265,8 @@ only the lights listed there:
 {
   "weather": "weather.home",
   "music": "media_player.kitchen_speaker",
-  "lights": [["light.kitchen_lights", "Kitchen"], ["light.sink_light", "Sink"]]
+  "lights": [["light.kitchen_lights", "Kitchen"], ["light.sink_light", "Sink"]],
+  "screen": {"pi": "raspberrypi.local", "listen": "192.168.1.23", "port": 8768}
 }
 ```
 

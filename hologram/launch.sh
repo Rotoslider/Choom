@@ -94,11 +94,8 @@ stop_all
 if [[ "${HOLOGRAM_LAYOUT:-1}" != 0 ]]; then
   setsid nohup python3 "$DIR/tools/layout.py" --watch >> "$(logto layout.log)" 2>&1 < /dev/null &
 fi
-# A touch that never lifts holds the desk's mouse (the kitchen screen, Dec 24 2026); this ends it and
-# lists every touch in touch.log (see tools/touch_guard.py). HOLOGRAM_TOUCH_GUARD=0 leaves it out.
-if [[ "${HOLOGRAM_TOUCH_GUARD:-1}" != 0 ]]; then
-  setsid nohup python3 "$DIR/tools/touch_guard.py" >> "$(logto touch.log)" 2>&1 < /dev/null &
-fi
+# tools/touch_guard.py watched the kitchen screen's touch (Dec 24-29 2026). Since Dec 30 that screen and its
+# touch are on their own Raspberry Pi, so it isn't started any more (stop_all still stops an old one).
 sleep 0.5
 nohup python3 "$DIR/server.py" --port "$PORT" >> "$(logto server.log)" 2>&1 &
 sleep 0.5
@@ -139,25 +136,7 @@ nohup google-chrome \
 
 echo "Opening $PAGE on the Portrait at +$X+$Y"
 
-# The kitchen screen: the 2560 x 720 touch bar standing upright on the tower's kitchen side ("Tower Spine",
-# kitchen.html, Nov 19 2026), in a kiosk of its own. Opened only while that screen is connected;
-# HOLOGRAM_KITCHEN=0 leaves it closed. Its window takes the focus too, so it gets its own focus_back.
-KGEOM=$(xrandr --query | grep " connected" | grep -o -E "(720x2560|2560x720)\+[0-9]+\+[0-9]+" | head -1 || true)
-if [[ -n "$KGEOM" && "${HOLOGRAM_KITCHEN:-1}" != 0 ]]; then
-  KSIZE=${KGEOM%%+*}
-  KPOS=${KGEOM#*+}
-  KX=${KPOS%+*}
-  KY=${KPOS#*+}
-  if [[ -n "$FOCUSED" && "$FOCUSED" != 0x0 ]]; then
-    setsid nohup python3 "$DIR/tools/focus_back.py" "$FOCUSED" "$KITCHEN_PROFILE" > /dev/null 2>&1 < /dev/null &
-  fi
-  nohup google-chrome \
-    --ozone-platform=x11 \
-    --user-data-dir="$KITCHEN_PROFILE" \
-    --no-first-run --no-default-browser-check --noerrdialogs --disable-session-crashed-bubble \
-    --window-position="$KX,$KY" --window-size="${KSIZE/x/,}" --kiosk \
-    --force-device-scale-factor=1 \
-    --disable-features=Translate \
-    "http://127.0.0.1:$PORT/kitchen.html" >> "$(logto kitchen-chrome.log)" 2>&1 &
-  echo "Opening the kitchen screen at +$KX+$KY"
-fi
+# The kitchen screen (the 2560 x 720 touch bar upright on the tower's kitchen side, "Tower Spine",
+# kitchen.html) had a kiosk of its own here from Nov 19 to Dec 29 2026. Since Dec 30 it hangs off its own
+# Raspberry Pi 4 (mypie4), whose kiosk opens kitchen.html through server.py's kitchen door; see the
+# README's "Kitchen screen" section. stop_all still closes a kitchen kiosk left from before.

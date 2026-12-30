@@ -77,7 +77,9 @@ document.querySelectorAll('.nav').forEach((n) => Object.entries(VIEWS).forEach((
 let pollTimer;
 async function poll() {
   clearTimeout(pollTimer);
-  try { st = await (await fetch('/status', { cache: 'no-store' })).json(); } catch { /* the server restarting */ }
+  // ?lit= tells the kitchen door whether this page is lit; the Pi switches its screen off while it's dark.
+  const said = lit === null ? '' : `?lit=${lit ? 1 : 0}`;
+  try { st = await (await fetch(`/status${said}`, { cache: 'no-store' })).json(); } catch { /* the server restarting */ }
   if (lit !== false && scene && scene !== 'night') {
     try { ks = await (await fetch(`/kitchen-state?scene=${scene}`, { cache: 'no-store' })).json(); } catch { /* next time */ }
   }
@@ -195,7 +197,12 @@ $('#vol').addEventListener('input', (e) => {
 // Timers run here and chime from the tower speaker, again every 10 s for a minute or until tapped.
 const timers = [];
 let audio;
+// The tower speaker plays it (server.py /kitchen-chime): since Dec 30 2026 this page runs on the Spine's own
+// Raspberry Pi, which has no speaker. Played here only when the server can't be reached.
 function chime() {
+  post('/kitchen-chime', {}).then((r) => { if (!r.ok) throw new Error(r.status); }).catch(localChime);
+}
+function localChime() {
   try {
     audio ||= new AudioContext();
     [0, 0.28, 0.56].forEach((at, i) => {
@@ -287,6 +294,17 @@ function fillGirls() {
 
 // ---------- Core: the cutaway ----------
 const cv = $('#coreCanvas'), cx = cv.getContext('2d');
+// After the screens are rearranged (a wake: GNOME lays them all out flat for a few seconds, then layout.py
+// turns this one upright again) the kiosk came back wrong: Dec 29 2026, 15:47, its window was squashed to
+// 2560 x 720 and back and Chrome lost its drawing context a minute later; Donny found "only part of the fan
+// showing, all the rest clipped". The page now starts over once its window is upright again after a resize,
+// or when a lost drawing context comes back. tools/kitchen_restart.sh restarts the whole kiosk by hand.
+let resizedAt = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(resizedAt);
+  resizedAt = setTimeout(() => { if (innerHeight > innerWidth) location.reload(); }, 3000);
+});
+cv.addEventListener('contextrestored', () => location.reload());
 const MORSE = { A: '.-', C: '-.-.', E: '.', G: '--.', I: '..', L: '.-..', N: '-.', O: '---', P: '.--.', S: '...', T: '-', V: '...-', Y: '-.--' };
 function morse(word) {  // marks in units: one unit between the parts of a letter, two between letters (as cut in the plate)
   let t = 0; const out = [];
@@ -311,6 +329,7 @@ function markPath(c, ring, t0, t1) {
 }
 // What doesn't move is drawn once.
 const still = document.createElement('canvas'); still.width = 720; still.height = 2560;
+still.addEventListener('contextrestored', () => location.reload());  // what's drawn once is gone with a lost context
 (function drawStill() {
   const c = still.getContext('2d');
   c.lineCap = 'round';

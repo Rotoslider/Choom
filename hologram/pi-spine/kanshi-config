@@ -1,0 +1,4 @@
+# The Tower Spine stands upright: the 2560 x 720 panel turned on its side (as on the NUC: "left").
+profile spine {
+	output HDMI-A-1 mode 2560x720@60 position 0,0 transform 90
+}

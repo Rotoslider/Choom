@@ -14,7 +14,9 @@ import collections
 import fcntl
 import json
 import os
+import posixpath
 import queue
+import socket
 import re
 import struct
 import subprocess
@@ -1811,6 +1813,43 @@ def kitchen_action(entry):
     return {"ok": True}, 200
 
 
+# A kitchen timer's chime, from the tower speaker (the NUC's own sound out). The page used to play it itself,
+# which was the tower speaker while it ran on the NUC; since Dec 30 2026 it runs on the Spine's own Pi, which
+# has no speaker, so it asks for it here. The same three notes the page played (880, 1175, 1568 Hz, 0.28 s
+# apart), made once into .kitchen-cache/chime.wav. At most one every 2 s, whoever asks.
+kitchen_chime_at = [0.0]
+
+
+def kitchen_chime():
+    now = time.time()
+    if now - kitchen_chime_at[0] < 2:
+        return
+    kitchen_chime_at[0] = now
+    path = KITCHEN_CACHE_DIR / "chime.wav"
+    if not path.exists():
+        import array, math, wave
+        rate = 48000
+        samples = [0.0] * int(rate * 1.15)
+        for at, freq in ((0.0, 880), (0.28, 1175), (0.56, 1568)):
+            start = int(at * rate)
+            for i in range(int(0.5 * rate)):
+                t = i / rate
+                level = 0.0001 * 3500 ** (t / 0.02) if t < 0.02 else 0.35 * (0.0001 / 0.35) ** ((t - 0.02) / 0.48)
+                samples[start + i] += level * math.sin(2 * math.pi * freq * t)
+        KITCHEN_CACHE_DIR.mkdir(exist_ok=True)
+        with wave.open(str(path.with_suffix(".tmp")), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(array.array("h", (max(-32767, min(32767, int(v * 32767))) for v in samples)).tobytes())
+        path.with_suffix(".tmp").replace(path)
+    try:
+        subprocess.Popen(["pw-play", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError as e:
+        log_entry({"kind": "error", "message": f"kitchen chime: {e}"})
+
+
 # The girls: each Choom in what she has on. The glass page reports it in its status (living.js wearingNow:
 # the one on the glass in the clip she's in, the others as last seen there or in clothes they chose since);
 # her picture and the words for it come from her Glass Studio project. Clothes she wears only when she
@@ -2001,7 +2040,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if self.path == "/calibration.json":
             return self._send_json(json.loads(CALIBRATION.read_text()))
-        if self.path == "/status":
+        if self.path.split("?")[0] == "/status":  # kitchen.js adds ?lit=0/1 (for the kitchen door)
             talking = tower_talk["open"] and time.time() - max(tower_talk["at"], ears_at[0]) < TOWER_TALK_STALE_S
             return self._send_json({**latest, "buttons": buttons, "choom_feed": choom_feed,
                                     "tower_conversation": {"open": talking},
@@ -2040,7 +2079,8 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/log", "/control", "/speak", "/simulate", "/ears", "/eyes", "/glass", "/kitchen-action"):
+        if self.path not in ("/log", "/control", "/speak", "/simulate", "/ears", "/eyes", "/glass", "/kitchen-action",
+                             "/kitchen-chime"):
             self.send_error(404)
             return
         length = int(self.headers.get("Content-Length", 0))
@@ -2070,6 +2110,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._send_json({"error": "not from the kitchen screen"}, status=403)
             answer, code = kitchen_action(entry)
             return self._send_json(answer, status=code)
+        if self.path == "/kitchen-chime":
+            kitchen_chime()
+            self.send_response(204)
+            self.end_headers()
+            return
         if self.path == "/glass":
             # Test hook: a Choom's glass request without the Choom app, e.g. {"choom": "genesis", "op": "move",
             # "what": "twirl"}; answered here instead of to the Mac.
@@ -2221,6 +2266,140 @@ class Server(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+# --- The kitchen door --------------------------------------------------------------------------
+# Since Dec 30 2026 the kitchen screen ("Tower Spine") hangs off its own Raspberry Pi 4 (mypie4) instead of
+# the NUC: its touch controller made up touches that held the desk's mouse, and it was one more screen to
+# put back after every wake. The Pi's kiosk opens kitchen.html through this second listener on the NUC's
+# network address. It answers only the Pi, and only what the kitchen page uses: its own files, a short
+# /status, /kitchen-state, the girls' pictures, the lights and speaker, the timer chime, and "Bring her to
+# the Glass". Everything else stays on 127.0.0.1 as before. The page says with each /status whether it's
+# lit; the Pi's spine/blank.py reads that from /kitchen-screen and switches the screen itself off while
+# the page is dark (Donny, Dec 30: blank it when he isn't in the kitchen; the radar wakes it).
+# kitchen.json: "screen": {"pi": "192.168.1.68", "listen": "192.168.1.23", "port": 8768}. Without it, no door.
+KITCHEN_DOOR_FILES = ("/kitchen.html", "/kitchen.js")
+KITCHEN_DOOR_FOLDERS = ("/vendor/fonts/",)
+KITCHEN_DOOR_GIRLS = ("aloy", "optic", "genesis", "eve")
+
+
+def kitchen_door_status():
+    """What kitchen.js reads from /status, and nothing more (no feed, no words spoken)."""
+    st = latest.get("status") or {}
+    return {"status": {k: st.get(k) for k in ("choom", "mood", "listening", "glassOff")},
+            "weather": latest.get("weather"),
+            "presence": {"bed": (latest.get("presence") or {}).get("bed")},
+            "zones_now": {"kitchen": (latest.get("zones_now") or {}).get("kitchen")},
+            "toggle": latest.get("toggle")}
+
+
+class KitchenDoorHandler(Handler):
+    def _from_pi(self):
+        if self.client_address[0] in self.server.pi_hosts:
+            return True
+        self.server.look_again.set()  # the Pi may have a new address: look its name up again now
+        self.send_error(403)
+        return False
+
+    def do_HEAD(self):
+        self.send_error(405)
+
+    def do_GET(self):
+        if not self._from_pi():
+            return
+        raw = urllib.parse.urlparse(self.path).path
+        clean = posixpath.normpath(urllib.parse.unquote(raw))
+        if clean in ("/", "/index.html"):
+            self.send_response(302)
+            self.send_header("Location", "/kitchen.html")
+            self.end_headers()
+            return
+        if clean == "/status":
+            lit = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("lit")
+            if lit:  # the page says whether it's lit with each look (every 2 s)
+                self.server.page = (lit[0] == "1", time.time())
+            return self._send_json(kitchen_door_status())
+        if clean == "/kitchen-screen":  # for the Pi's spine/blank.py: switch the screen off while the page is dark
+            page_lit, at = self.server.page
+            return self._send_json({"lit": page_lit, "age": round(time.time() - at, 1) if at else None})
+        if clean == "/kitchen-state" or clean.startswith("/kitchen-picture/"):
+            return super().do_GET()
+        if clean == raw and (clean in KITCHEN_DOOR_FILES or clean.startswith(KITCHEN_DOOR_FOLDERS)) \
+                and (HERE / clean.lstrip("/")).is_file():
+            return super().do_GET()
+        return self.send_error(404)
+
+    def do_POST(self):
+        if not self._from_pi():
+            return
+        if self.path not in ("/kitchen-action", "/kitchen-chime", "/control"):
+            return self.send_error(404)
+        length = int(self.headers.get("Content-Length", 0))
+        if length > 4096:
+            return self.send_error(413)
+        try:
+            entry = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            return self.send_error(400)
+        if not isinstance(entry, dict):
+            return self.send_error(400)
+        if self.path == "/kitchen-action":
+            if self.headers.get("Origin") not in (None, self.server.origin):
+                return self._send_json({"error": "not from the kitchen screen"}, status=403)
+            answer, code = kitchen_action(entry)
+            return self._send_json(answer, status=code)
+        if self.path == "/kitchen-chime":
+            kitchen_chime()
+        elif set(entry) == {"choom"} and entry["choom"] in KITCHEN_DOOR_GIRLS:  # /control: "Bring her to the Glass"
+            broadcast({"choom": entry["choom"], "type": "control"})
+        else:
+            return self.send_error(403)
+        self.send_response(204)
+        self.end_headers()
+
+
+def kitchen_door_hosts(names):
+    """The Pi's addresses. "pi" may be an address or a name: the Starlink router can't reserve addresses,
+    so the Pi is found by its own name on the network (raspberrypi.local, avahi) wherever it is today."""
+    found = set()
+    for name in names:
+        try:
+            found |= {info[4][0] for info in socket.getaddrinfo(name, None, socket.AF_INET)}
+        except OSError:
+            pass
+    return found
+
+
+def kitchen_door():
+    screen = kitchen_config().get("screen") or {}
+    pi = screen.get("pi")
+    if not pi:
+        return
+    names = [pi] if isinstance(pi, str) else list(pi)
+    listen, port = screen.get("listen", "0.0.0.0"), int(screen.get("port", 8768))
+    while True:
+        try:
+            door = Server((listen, port), KitchenDoorHandler)
+        except OSError as e:  # the network not up yet after a start-up, or the port taken
+            log_entry({"kind": "error", "message": f"kitchen door {listen}:{port}: {e}"})
+            time.sleep(30)
+            continue
+        door.pi_hosts = kitchen_door_hosts(names)
+        door.look_again = threading.Event()
+        door.page = (None, 0.0)  # (the page lit?, when it last said)
+        door.origin = f"http://{listen}:{port}"
+
+        def keep_looking(door=door):
+            while True:
+                door.look_again.wait(60)  # every minute, or soon after a refused caller
+                door.look_again.clear()
+                hosts = kitchen_door_hosts(names)
+                if hosts and hosts != door.pi_hosts:
+                    log_entry({"kind": "kitchen-door", "pi": sorted(hosts)})
+                    door.pi_hosts = hosts
+                time.sleep(10)  # at most one look every 10 s, whoever knocks
+        threading.Thread(target=keep_looking, daemon=True).start()
+        door.serve_forever()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
@@ -2234,4 +2413,5 @@ if __name__ == "__main__":
     threading.Thread(target=screen_watch, daemon=True).start()
     threading.Thread(target=page_watch, daemon=True).start()
     threading.Thread(target=helper_watch, daemon=True).start()
+    threading.Thread(target=kitchen_door, daemon=True).start()
     Server(("127.0.0.1", args.port), Handler).serve_forever()
